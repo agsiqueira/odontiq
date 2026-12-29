@@ -45,6 +45,9 @@ async function run() {
     assert.match(history.fallback, /ibuprofen|advil|metformin|pepcid/i);
     assert.match(history.fallback, /allerg|hives/i);
     assert(!history.check("I'm not sure.").valid);
+    const generalized = turn(id, "Have you been aching all over?");
+    assert.deepEqual(generalized.required.map(f => f.id), ["unspecified.body_aches"], id);
+    assert.equal(generalized.fallback, "I'm not sure about body aches.");
     const uncertain = turn(id, "Have you had any dizziness or headaches?");
     assert(!uncertain.check("I'm not sure about headaches.").valid);
     assert(!uncertain.check("I haven't had dizziness or headaches.").valid);
