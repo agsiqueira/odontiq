@@ -6,13 +6,13 @@ import { deflateSync,inflateSync } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
 const env=process.env, base="https://odontiq-staging-p0q1.onrender.com";
 const stamp=()=>new Date().toISOString(), wait=ms=>new Promise(r=>setTimeout(r,ms));
-const emit=(data,key="ODLIVE32")=>console.log(key+" "+JSON.stringify(data));
+const emit=(data,key="ODLIVE33")=>console.log(key+" "+JSON.stringify(data));
 const check=b=>{if(!b)throw new Error("check")};
 const code=e=>String(e?.status||e?.errors?.[0]?.code||e?.name||"error").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,48);
 function save(k,section,data){
  const s=deflateSync(JSON.stringify(data),{level:9}).toString("base64");
  const n=Math.ceil(s.length/2000);
- for(let j=0;j<n;j++) emit({k,section,j,n,v:s.slice(j*2000,j*2000+2000)},"ODRES32_"+k+"_");
+ for(let j=0;j<n;j++) emit({k,section,j,n,v:s.slice(j*2000,j*2000+2000)},"ODRES33_"+k+"_");
 }
 const jiti=createJiti(import.meta.url,{alias:{"@":process.cwd()+"/src"}});
 const {getCaseById}=jiti(process.cwd()+"/src/lib/cases.ts");
@@ -28,6 +28,9 @@ async function api(s,path,method="GET",body,ready){
  if(!r.ok){
    const m=await r.json().catch(()=>({}));
    const reason=String(m.error??"");
+   const known=reason.match(/(?:missing required fact |contradiction.*?)(c[1-5]\.[a-z0-9-]+)/i)?.[1];
+   const kind=reason.startsWith("Final patient response rejected:")?"final":/validation/i.test(reason)?"validation":/rejected/i.test(reason)?"rejection":"other";
+   emit({k:s.k,kind,known,reasonCode:/^(?:Final patient response rejected: )?[a-zA-Z][a-z ._-]{2,75}$/.test(reason)?reason:undefined});
    const category=/rate.limit|429/i.test(reason)?"rate":/valid|integrity|guard|reject|final|contradict/i.test(reason)?"validation":/timeout|timed out/i.test(reason)?"timeout":/provider|navigator|upstream/i.test(reason)?"provider":"other";
    throw Object.assign(new Error("request"),{status:r.status,category,failedAt:String(m.stage??"").replace(/[^a-z-]/g,"").slice(0,30)});
  }
@@ -73,22 +76,39 @@ async function sync(s,finish=false){
  check(r.caseId===s.caseId&&equal(s.history,r.transcript));
  s.confirmed=true;
 }
+// Compare the live API with the contract built from the same staging revision.
+const lib=f=>jiti(process.cwd()+"/src/lib/"+f+".ts");
+const {loadCase}=jiti(process.cwd()+"/src/data/cases/index.ts");
+function contract(s,message){
+ const caseData=loadCase(s.caseId),facts=caseData.supportingInfo.patientFacts;
+ const disclosureState=lib("patientDisclosure").buildPatientDisclosureState({caseData,conversation:s.history,latestStudentMessage:message});
+ const expected=lib("patientImmediateResponse").patientImmediateResponse({caseId:s.caseId,message,disclosureState});
+ if(!expected)return;
+ const requiredFacts=lib("patientTurnFacts").requiredFactsForTurn(disclosureState,message,facts);
+ const answer=lib("patientQuestions/eligibility").patientAnswerWithoutQuestions(expected);
+ const {validatePatientFinalResponse:valid}=lib("patientFinalResponse");
+ const basic=valid(answer,{canonicalFacts:facts});
+ const scoped=valid(answer,{canonicalFacts:facts,visibleFacts:facts,requiredFacts,latestStudentMessage:message,priorPatientDialogue:s.history.filter(m=>m.role==="patient").slice(-5).map(m=>m.text)});
+ emit({k:s.k,before:s.turns.length+1,local:basic.valid&&scoped.valid,required:requiredFacts.map(f=>f.id)});
+ return answer;
+}
 let release,count=0;
 const gate=new Promise(resolve=>release=resolve);
 async function send(s,i){
  let message=s.messages[i],t=stamp(),id=randomUUID();
  let c=student({caseData:s.c,latestStudentMessage:message,existingCoveredChecklistIds:s.covered,timestamp:t});
  let covered=[...s.covered,...c.newlyCoveredChecklistIds];
- const data={caseId:s.caseId,encounterId:s.id,requestId:"od32-"+id,studentMessageId:id,userMessage:message,message,submissionSource:"text",
+ const data={caseId:s.caseId,encounterId:s.id,requestId:"od33-"+id,studentMessageId:id,userMessage:message,message,submissionSource:"text",
   conversation:s.history,coveredChecklistItems:covered};
  const attempts=[];
  for(let a=0;a<3;a++){
   let began=0;
   try{
-   // Replay identical synthetic dialogue for the two interrupted grading jobs.
-   const res=s.recorded ? {success:true,response:s.recorded[i],encounterId:s.id,requestId:data.requestId,patientMessageId:randomUUID()} : await api(s,"/api/conversation","POST",data,async()=>{
-    if(!i&&!a){
-      if(++count===3){start=Date.now();next=start+5500;release()}
+   // Restore the synthetic prefix, then submit the remaining questions to staging.
+   const expected=i>=s.recorded.length?contract(s,message):undefined;
+   const res=i<s.recorded.length ? {success:true,response:s.recorded[i],encounterId:s.id,requestId:data.requestId,patientMessageId:randomUUID()} : await api(s,"/api/conversation","POST",data,async()=>{
+    if(i===s.recorded.length&&!a){
+      if(++count===3){start=Date.now();next=start+5200;release()}
       await gate;
     }else{
       const slot=next;
@@ -98,19 +118,20 @@ async function send(s,i){
     began=Date.now();peak=Math.max(peak,++inFlight);
    });
    const end=Date.now();
+   if(expected)emit({k:s.k,turn:i+1,sameAsLocal:res.response.startsWith(expected)});
    check(res.success&&res.encounterId===s.id&&res.requestId===data.requestId&&res.patientMessageId&&res.response?.trim());
    s.history.push({role:"student",text:message,id,timestamp:t},{role:"patient",text:res.response,id:res.patientMessageId,timestamp:stamp()});
    s.events.push({type:"student_message_sent",timestamp:t,payload:{messageId:id,role:"student",text:message,checklistCoverage:c.evidence}},
     {type:"patient_response_generated",timestamp:stamp(),payload:{messageId:res.patientMessageId,role:"patient",requestId:data.requestId}});
    s.covered=covered;s.evidence.push(...c.evidence);
    s.turns.push({i:i+1,start:began?began-start:null,ms:began?end-began:null,q:message,a:res.response,added:!!res.selectedQuestionId,attempts});
-   if(!began){if(i===14)emit({k:s.k,replayed:15})}else if(!i||i===4||i===9||i===14)emit({k:s.k,turn:i+1,ms:end-began,elapsed:end-start});
+   if(!began){if(i+1===s.recorded.length)emit({k:s.k,replayed:i+1})}else if(!i||i===4||i===9||i===14)emit({k:s.k,turn:i+1,ms:end-began,elapsed:end-start});
    return;
   }catch(e){
-   if(!i&&count<3){start=Date.now();next=start+5500;release()}
+   if(count<3){start=Date.now();next=start+5200;release()}
    attempts.push({status:code(e),category:e.category,ms:began?Date.now()-began:0});
    emit({k:s.k,turn:i+1,attempt:a+1,error:code(e),category:e.category});
-   if(a||![307,429,502,503,504].includes(e.status))throw e;
+   if(a||![307,429,503,504].includes(e.status))throw e;
    blocked++;
    if(e.status===429||e.category==="rate")next=Math.max(next,Date.now()+61000);
    else await wait(3500);
@@ -151,16 +172,16 @@ async function run(){
  check(env.RENDER_SERVICE_ID==="srv-dcpvb7sipgvc73c2it0g"&&(!env.RENDER_EXTERNAL_URL||env.RENDER_EXTERNAL_URL===base));
  await import("./checkStaging.mjs");
  const fixture=JSON.parse(inflateSync(Buffer.from(env.ODONTIQ_REPLAY_ONCE,"base64"),{maxOutputLength:80000}).toString());
- check(fixture.length===5&&fixture.every((s,i)=>s.k===[3,7,8,9,10][i]&&s.caseId==="case-0"+(1+(s.k-1)%5)&&s.messages.length===15&&s.messages.every(m=>typeof m==="string"&&m.length<420)));
- check(fixture.every(s=>[7,8].includes(s.k)?s.recorded?.length===15&&s.recorded.every(x=>typeof x==="string"&&x.length<1200):!s.recorded));
+ check(fixture.length===3&&fixture.every((s,i)=>s.k===[3,9,10][i]&&s.caseId==="case-0"+(1+(s.k-1)%5)&&s.messages.length===15&&s.messages.every(m=>typeof m==="string"&&m.length<420)));
+ check(fixture.every(s=>s.recorded?.length===({3:12,9:7,10:4})[s.k]&&s.recorded.every(x=>typeof x==="string"&&x.length<1200)));
  learners=fixture.map(f=>({...f,c:getCaseById(f.caseId),history:[],turns:[],events:[],examsSeen:[],covered:[],evidence:[]}));
  stage="setup";emit({stage});
  clerk=createClerkClient({secretKey:env.CLERK_SECRET_KEY});
  for(const s of learners){await setup(s);await wait(320)}
- check(new Set(learners.map(s=>s.user.id)).size===5&&new Set(learners.map(s=>s.id)).size===5);
- stage="concurrent";emit({stage});
+ check(new Set(learners.map(s=>s.user.id)).size===3&&new Set(learners.map(s=>s.id)).size===3);
+ stage="resume";emit({stage});
  await Promise.all(learners.map(encounter));
- const queue=learners.filter(s=>s.confirmed).sort((a,b)=>Number(Boolean(a.recorded))-Number(Boolean(b.recorded)));
+ const queue=learners.filter(s=>s.confirmed);
  stage="grades";emit({stage,peak,blocked,failures,ready:queue.length,elapsed:Date.now()-start});
  const worker=async()=>{while(queue.length)await grade(queue.shift())};
  await Promise.all([worker(),worker()]);
