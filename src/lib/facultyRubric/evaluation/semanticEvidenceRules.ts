@@ -180,7 +180,7 @@ const questionPattern = /(?:\?|^\s*(?:what|when|where|why|how|which|who|do|does|
 const examinationStatementPattern = /\b(?:i (?:see|observe|notice|find|examined|palpated)|on (?:exam|examination)|the exam (?:shows|reveals)|there is|there are)\b/i;
 const speculativeConclusionQuestionPattern = /\b(?:could|would|might|may|is) this (?:be|mean)\b/i;
 const recommendationPattern = /\b(?:i (?:recommend|would|will|can|plan to)|we (?:should|need to|will|can)|you (?:should|need to)|let(?:'s| us)|plan is|start|begin|give|administer|order|obtain|refer|consult|perform|proceed|offer)\b/i;
-const negatedRecommendationPattern = /\b(?:do not|don't|would not|wouldn't|not recommend|no need (?:for|to)|recommend (?:against|no)|no (?:iv|intravenous|hospital|antibiotics?)|is not needed|isn't needed|avoid(?:ing)?|decline|refuse|postpone|defer)\b/i;
+const negatedRecommendationPattern = /\b(?:do not|don't|would not|wouldn't|will not|won't|must not|should not|shouldn't|cannot|can't|not recommend|no need (?:for|to)|recommend (?:against|no)|no (?:iv|intravenous|hospital|antibiotics?)|is not needed|isn't needed|avoid(?:ing)?|decline|refuse|postpone|defer)\b/i;
 const conclusionPattern = /\b(?:(?:i am|i'm) concerned about|i (?:think|believe|suspect|diagnose|conclude)|this (?:is|looks|sounds)|you (?:have|may have)|the (?:diagnosis|airway|case|condition)|it (?:is|looks|sounds))\b/i;
 
 export function validateExplicitLearnerEvidence({
@@ -237,6 +237,13 @@ export function validateExplicitLearnerEvidence({
     if (["clinical-statement", "recommendation", "procedural-choice"].includes(criterion.evaluationMode) &&
       (speculative || questionPattern.test(content) ||
        (/\b(?:consider|considering|discuss whether)\b/i.test(content) && !/consider|possible/.test(criterion.name)))) return false;
+    if (criterion.evaluationMode === "recommendation" || criterion.evaluationMode === "procedural-choice") {
+      // A future contingency can be a valid safety net but is not a
+      // recommendation to perform the intervention at this encounter.
+      const contingent = /\b(?:if|unless|depending on|in case of)\b/i.test(content);
+      if (contingent && !/safety-net|possible|considered/.test(criterion.name)) return false;
+      if (/\b(?:decide (?:if|whether)|determine (?:if|whether)|talk about|discuss (?:whether|the possibility of)|ask about)\b/i.test(content)) return false;
+    }
     switch (criterion.evaluationMode) {
       case "conversation-question":
       case "shared-decision-making":

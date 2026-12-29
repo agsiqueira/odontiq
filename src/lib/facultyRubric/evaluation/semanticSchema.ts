@@ -216,18 +216,13 @@ function validateEvidenceExcerpts({
 
 function parseJsonObject(text: string): unknown {
   try {
-    return JSON.parse(stripCodeFence(text));
+    // A provider may wrap one complete JSON block in a short preamble.
+    // Never salvage fragments, choose between objects, or invent results.
+    const wrapped = /^[^\x60{}\[\]]{0,256}\x60{3}(?:json)?\s*(\{[\s\S]*\})\s*\x60{3}[^\x60{}\[\]]{0,256}$/i.exec(text);
+    return JSON.parse(wrapped?.[1] ?? text.trim());
   } catch {
     return undefined;
   }
-}
-
-function stripCodeFence(text: string) {
-  return text
-    .trim()
-    .replace(/^```(?:json)?/i, "")
-    .replace(/```$/i, "")
-    .trim();
 }
 
 function isAiResponseShape(value: unknown): value is AiResponseShape {

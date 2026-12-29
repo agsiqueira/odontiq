@@ -67,12 +67,15 @@ False-positive safeguards:
 - For recommendations, "met" describes the learner actually recommending the action, regardless of expectedValue. The scoring engine compares this observation with the expected action.
 - For the Case 3 unsafe NSAID criterion, identify only affirmative recommendations to take ibuprofen, Advil, Motrin, or another NSAID. Do not identify avoidance instructions, negated recommendations, or historical/intolerance discussion as unsafe recommendations.
 
-Return exactly:
+Respond with one JSON object. Do not include commentary, Markdown or alternative answers.
+Use one status string per entry. Allowed values are "met", "not-met" and "uncertain".
+When nothing qualifies, return exactly {"results":[]}.
+For a finding, use this shape with genuine evidence IDs and concise values.
 {
   "results": [
     {
       "criterionId": "requested criterion ID",
-      "status": "met" | "not-met" | "uncertain",
+      "status": "met",
       "confidence": 0.0,
       "learnerEvidenceMessageIds": ["student message IDs only"],
       "contextualPatientMessageIds": ["patient message IDs only"],
@@ -122,7 +125,7 @@ export function buildFacultySemanticEvaluationUserPrompt({
       })),
       encounterEvents: events.map(serializeEvent),
       outputContract:
-        "Return only requested criterion IDs. Include met and genuinely uncertain findings; explicit not-met findings are optional. Omitted criteria are finalized deterministically as not-met after a successful response.",
+        "Return a single JSON object with a results array. Include only requested IDs with met or genuinely uncertain findings. Use an empty array if there are no such findings. Omitted criteria are finalized deterministically as not-met after a successful response.",
     },
     null,
     2,
