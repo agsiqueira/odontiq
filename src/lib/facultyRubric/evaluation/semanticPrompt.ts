@@ -31,6 +31,8 @@ Core rules:
 - Mentor, system, report, and evaluator prose are excluded and must never count as learner evidence.
 - Semantically equivalent phrasing should count when the learner behavior is clear.
 - Isolated keywords should not count.
+- Evaluate each clause of a multi-part learner message independently. A follow-up question or request for consent does not cancel a conclusion or recommendation in another sentence. Cite the same learner message ID for each behavior it supports.
+- Apply negation only to the affected action. A student can avoid one intervention and explicitly recommend another in the same message.
 - Questions must not be mistaken for conclusions.
 - Discussion of an option must not automatically count as recommending it.
 - Handle negation carefully. Incorrect or unsafe recommendations must not receive credit.
@@ -62,6 +64,7 @@ False-positive safeguards:
 - Evidence for "Asked About Fever" must quote the targeted learner inquiry itself, not a generic opening or the patient's volunteered statement.
 - "Established Penicillin-Allergy Status" requires both a relevant learner inquiry and the patient's explicit response about penicillin status. A general medication-allergy question counts only when its response explicitly establishes penicillin status. Food or environmental allergy questions and unprompted patient disclosures do not count.
 - For Case 3 pain medication, acetaminophen or Tylenol must be affirmatively recommended to earn the positive criterion. Recognizing ulcers or NSAID intolerance alone is insufficient.
+- For recommendations, "met" describes the learner actually recommending the action, regardless of expectedValue. The scoring engine compares this observation with the expected action.
 - For the Case 3 unsafe NSAID criterion, identify only affirmative recommendations to take ibuprofen, Advil, Motrin, or another NSAID. Do not identify avoidance instructions, negated recommendations, or historical/intolerance discussion as unsafe recommendations.
 
 Return exactly:
