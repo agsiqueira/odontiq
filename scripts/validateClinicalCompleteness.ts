@@ -24,7 +24,45 @@ function turn(caseId: string, question: string) {
   return { check, required, facts, disclosure, fallback };
 }
 
+function checkFocusedResponses() {
+  function respond(caseId: string, message: string, prior = "") {
+    const caseData = loadCase(caseId)!;
+    const facts = caseData.supportingInfo.patientFacts ?? [];
+    const disclosureState = buildPatientDisclosureState({
+      caseData, latestStudentMessage: message,
+      conversation: prior ? [{ id: "previous", role: "student", text: prior, timestamp: "" }] : [],
+    });
+    const text = patientImmediateResponse({ caseId, message, disclosureState });
+    assert(text, message);
+    const requiredFacts = requiredFactsForTurn(disclosureState, message, facts);
+    const check = validatePatientFinalResponse(text, {
+      visibleFacts: facts, canonicalFacts: facts, requiredFacts, latestStudentMessage: message,
+    });
+    assert(check.valid, message + " " + check.reason);
+    return { text, ids: disclosureState.allowedThisTurn.map(f => f.id), requiredFacts };
+  }
+
+  const expected = [["c1.otc-unknown"], ["c2.med"], ["c3.ibuprofen", "c3.prior-acetaminophen-unknown"], ["c4.medication"], ["c5.med"]];
+  expected.forEach((ids, i) => {
+    const reply = respond("case-0" + (i + 1), "Have you taken anything for the pain?");
+    assert.deepEqual(reply.ids, ids);
+    assert.doesNotMatch(reply.text, /pepcid|antibiotic|opioid/i);
+  });
+  assert.match(respond("case-02", "When did that start?", "Is your cheek swollen?").text, /day|24 hours/i);
+  assert.match(respond("case-04", "Did it used to?", "Does cold hurt now?").text, /cold used to/i);
+  assert.match(respond("case-05", "What number would you give it from zero to ten?").text, /nine out of ten/i);
+  assert.equal(respond("case-03", "You have an abscess by a lower right tooth. I'd like to drain the abscess today. Is that okay?").requiredFacts.length, 0);
+  assert(turn("case-03", "Where is your tooth pain?").required.some(f => f.id === "c3.location"));
+  assert(turn("case-03", "What medications are you taking?").required.some(f => f.id === "c3.pepcid"));
+  assert(!turn("case-02", "How long have you had the pain?").disclosure.focusedRequest);
+  const severity = turn("case-05", "Is it a sharp or throbbing pain? How bad is it from 0 to 10?");
+  assert(!severity.check("It is throbbing, about an eight out of ten.").valid);
+  assert.match(severity.fallback, /nine out of ten/i);
+  assert(turn("case-05", "Does it come on by itself or wake you up at night?").required.some(f => f.id === "c5.spontaneous"));
+}
+
 async function run() {
+  checkFocusedResponses();
   for (const c of CASE_DATA) {
     const id = c.metadata.id;
     const compound = turn(id, "Have you had fevers, chills, body aches, changes to your voice or difficulty swallowing?");

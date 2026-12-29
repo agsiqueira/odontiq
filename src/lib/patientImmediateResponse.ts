@@ -1,3 +1,4 @@
+import { patientFactFallback } from "./patientFactFallback";
 import { unknownAnswer } from "./patientClinicalRequests";
 import type { PatientDisclosureState } from "./patientDisclosure";
 import { case3ConsentResponse } from "./case3ConsentResponse";
@@ -49,6 +50,9 @@ export function patientImmediateResponse({
   priorPatientDialogue?: readonly string[];
 }): string | undefined {
   if (isPatientConversationClosure(message)) return "You're welcome.";
+  if (disclosureState.focusedRequest) {
+    return patientFactFallback(disclosureState, message, disclosureState.allowedThisTurn);
+  }
   if (disclosureState.unansweredTopics?.length) {
     // Nothing about the patient is established for these symptoms. Do not
     // invite the model to add another symptom, a cause or a new complaint.

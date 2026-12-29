@@ -1,4 +1,4 @@
-import { completeClinicalRequests, isUnspecifiedFact } from "./patientClinicalRequests";
+import { focusedRequestFacts, completeClinicalRequests, isUnspecifiedFact } from "./patientClinicalRequests";
 import { patientRequestedText } from "./providerTurnScopes";
 import type { CaseData } from "../data/cases";
 import type { ConversationMessage } from "./conversationEngine";
@@ -42,6 +42,7 @@ export type PatientDisclosureState = {
   backgroundTurn?: BackgroundTurn;
   alreadyDisclosed: PatientDisclosureFact[];
   allowedThisTurn: PatientDisclosureFact[];
+  focusedRequest?: boolean;
   // Explicitly requested unknowns are instructions for this answer only, never case facts.
   unansweredTopics?: PatientDisclosureFact[];
   latestTopics: PatientDisclosureTopic[];
@@ -355,7 +356,9 @@ export function buildPatientDisclosureState({
   const requestedMessage = patientRequestedText(latestStudentMessage);
   const latestClassification = classifyQuestion(requestedMessage);
   const backgroundTurn = interpretBackgroundTurn(requestedMessage, conversation, facts);
-  const initialFacts = selectAllowedFacts({
+  const priorQuestion = [...conversation].reverse().find(m => m.role === "student")?.text ?? "";
+  const focused = focusedRequestFacts(requestedMessage, priorQuestion, caseData.metadata.id, facts);
+  const initialFacts = focused ?? selectAllowedFacts({
     caseId: caseData.metadata.id,
     facts,
     classification: latestClassification,
@@ -384,6 +387,7 @@ export function buildPatientDisclosureState({
   return {
     backgroundTurn,
     alreadyDisclosed: alreadyDisclosed.map(publicFact),
+    ...(focused?.length && !backgroundTurn ? { focusedRequest: true } : {}),
     allowedThisTurn: uniqueAllowedFacts.filter(f => !isUnspecifiedFact(f)).map(publicFact),
     unansweredTopics: uniqueAllowedFacts.filter(isUnspecifiedFact).map(publicFact),
     latestTopics: latestClassification.topics,
