@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
@@ -7,6 +8,7 @@ import {
   Activity,
   ChevronLeft,
   ImageIcon,
+  Maximize2,
   Settings,
   Stethoscope,
   X,
@@ -1790,25 +1792,10 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
                   </dl>
                 </details>
               ))}
-              {orderedExaminations.some((examination) => !isFindingsExamination(examination)) ? (
-                <details className="rounded-xl border border-[var(--color-border)] p-3">
-                  <summary className="cursor-pointer font-semibold">Images</summary>
-                  <div className="mt-2 grid gap-2">
-                    {orderedExaminations.filter((examination) => !isFindingsExamination(examination)).map((examination) => (
-                      <Button
-                        key={examination.id}
-                        type="button"
-                        variant="outline"
-                        className="h-auto min-h-11 justify-start whitespace-normal text-left"
-                        onClick={() => viewExamination(examination)}
-                      >
-                        <ImageIcon aria-hidden="true" />
-                        {examination.label}
-                      </Button>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
+              <DesktopExaminationImages
+                images={orderedExaminations.filter((item) => item.type === "image")}
+                onView={(image) => viewExamination(image, false)}
+              />
               {orderedExaminations.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">
                   No examination materials are available for this case.
@@ -1970,6 +1957,104 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
         </section>
       ) : null}
     </main>
+  );
+}
+
+type ExaminationImage = Extract<CaseExamination, { type: "image" }>;
+
+function DesktopExaminationImages({
+  images,
+  onView,
+}: {
+  images: ExaminationImage[];
+  onView: (image: ExaminationImage) => void;
+}) {
+  const [previewId, setPreviewId] = useState<string>();
+  const preview = images.find((image) => image.id === previewId);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const viewer = useRef<HTMLDialogElement>(null);
+  const [enlarged, setEnlarged] = useState(false);
+
+  useEffect(() => {
+    if (previewId) previewButton.current?.scrollIntoView({ block: "nearest" });
+  }, [previewId]);
+
+  if (!images.length) return null;
+
+  return (
+    <details
+      className="rounded-xl border border-[var(--color-border)] p-3"
+      onToggle={(event) => {
+        if (!event.currentTarget.open) setPreviewId(undefined);
+      }}
+    >
+      <summary className="cursor-pointer font-semibold">Images</summary>
+      <div className="mt-2 grid gap-2">
+        {images.map((image) => (
+          <Button
+            key={image.id}
+            type="button"
+            variant="outline"
+            data-examination-id={image.id}
+            aria-expanded={image.id === previewId}
+            className="h-auto min-h-11 justify-start whitespace-normal text-left aria-expanded:border-[var(--color-brand)] aria-expanded:text-[var(--color-brand)]"
+            onClick={() => {
+              if (previewId === image.id) {
+                setPreviewId(undefined);
+                return;
+              }
+              setPreviewId(image.id);
+              onView(image);
+            }}
+          >
+            <ImageIcon aria-hidden="true" />
+            {image.label}
+            {image.id === previewId ? <X aria-hidden="true" className="ml-auto" /> : null}
+          </Button>
+        ))}
+        {preview ? (
+          <>
+            <button
+              ref={previewButton}
+              type="button"
+              aria-label={`Enlarge ${preview.label}`}
+              aria-haspopup="dialog"
+              className="scroll-mb-6 cursor-zoom-in overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] focus-visible:outline-2 focus-visible:outline-offset-2"
+              onClick={() => {
+                setEnlarged(true);
+                viewer.current?.showModal();
+              }}
+            >
+              <span className="relative block aspect-[4/3] max-h-[35dvh] w-full bg-black">
+                <Image src={preview.file} alt={preview.label} fill unoptimized className="object-contain" />
+              </span>
+              <span className="flex min-h-10 items-center justify-center gap-2 text-sm font-semibold text-[var(--color-brand)]">
+                <Maximize2 aria-hidden="true" className="size-4" />
+                Enlarge
+              </span>
+            </button>
+            <dialog
+              ref={viewer}
+              aria-label={preview.label}
+              onClose={() => setEnlarged(false)}
+              className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden rounded-none border-0 bg-black p-0 text-white"
+            >
+              <div className="absolute inset-x-0 top-0 z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-black/70 p-4">
+                <button type="button" onClick={() => viewer.current?.close()} className="flex min-h-11 items-center gap-1 justify-self-start px-3">
+                  <ChevronLeft aria-hidden="true" className="size-5" />
+                  Back
+                </button>
+                <p className="truncate font-semibold">{preview.label}</p>
+                <button type="button" aria-label="Close examination viewer" onClick={() => viewer.current?.close()} className="inline-flex size-11 items-center justify-center justify-self-end">
+                  <X aria-hidden="true" className="size-5" />
+                </button>
+              </div>
+              {enlarged ? <ZoomableExaminationImage src={preview.file} alt={preview.label} /> : null}
+            </dialog>
+          </>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
