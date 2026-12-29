@@ -354,6 +354,8 @@ const studentSupportedCase1Evidence = parsePatientQuestionClassification({
 assert(studentSupportedCase1Evidence.success);
 
 for (const unrelatedStudentMessage of [
+  "Do you have any medical problems or surgical history?",
+  "Have you had any operations, and what medications do you take?",
   "When did the tooth pain and swelling begin, and how severe is the pain?",
   "Are you having trouble breathing or swallowing now, and have you had a fever?",
   "What medications are you taking, and do you have allergies?",
