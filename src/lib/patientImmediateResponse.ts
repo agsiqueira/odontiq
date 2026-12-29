@@ -1,3 +1,4 @@
+import { unknownAnswer } from "./patientClinicalRequests";
 import type { PatientDisclosureState } from "./patientDisclosure";
 import { case3ConsentResponse } from "./case3ConsentResponse";
 import { case1PlanAcknowledgement } from "./case1PlanAcknowledgement";
@@ -48,7 +49,15 @@ export function patientImmediateResponse({
   priorPatientDialogue?: readonly string[];
 }): string | undefined {
   if (isPatientConversationClosure(message)) return "You're welcome.";
-  if (disclosureState.unansweredTopics?.length) return undefined;
+  if (disclosureState.unansweredTopics?.length) {
+    // Nothing about the patient is established for these symptoms. Do not
+    // invite the model to add another symptom, a cause or a new complaint.
+    if (!disclosureState.backgroundTurn && !disclosureState.allowedThisTurn.length) {
+      const answers = disclosureState.unansweredTopics.map(t => unknownAnswer(t.id));
+      if (answers.every(Boolean)) return answers.join(" ");
+    }
+    return undefined;
+  }
   const background = disclosureState.backgroundTurn;
   if (background && !background.clinicalRequested && background.requests.some(r => r.value === "unknown" || r.concept === "care_coordination")) return backgroundFallback(background);
   if (disclosureState.backgroundTurn && !(caseId === "case-04"

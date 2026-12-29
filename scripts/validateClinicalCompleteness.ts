@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { patientImmediateResponse } from "../src/lib/patientImmediateResponse";
 import { CASE_DATA, loadCase } from "../src/data/cases";
 import { buildPatientDisclosureState } from "../src/lib/patientDisclosure";
 import { requiredFactsForTurn } from "../src/lib/patientTurnFacts";
@@ -52,6 +53,11 @@ async function run() {
     for (const symptom of ["a cough", "body aches", "nausea", "vomiting", "a sore throat"]) {
       const item = turn(id, "Have you had " + symptom + "?");
       assert.equal(item.disclosure.allowedThisTurn.length, 0, symptom);
+      const immediate = patientImmediateResponse({
+        caseId: id, message: "Have you had " + symptom + "?", disclosureState: item.disclosure,
+      });
+      assert.equal(immediate, item.fallback);
+      assert(item.check(immediate!).valid);
       assert(!item.check("I have " + symptom + ".").valid);
       assert(!item.check("I have no " + symptom + ".").valid);
     }

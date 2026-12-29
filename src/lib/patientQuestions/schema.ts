@@ -216,7 +216,9 @@ function case3TemporaryTreatmentEvidenceIsCompatible(content: string) {
 
 function case1ManagementEvidenceIsCompatible(content: string) {
   const normalized = content.toLowerCase().replace(/[’]/g, "'");
-  const historicalQuestion = /^(?:have|has|had|did|were|was)\b.*\b(?:ever|before|previously|history|prior|past)\b/.test(normalized)
+  // Asking about past surgery is not a proposal to perform one.
+  const historicalQuestion = /\b(?:surgical (?:history|hx)|(?:have|has|had) (?:you |the patient )?had (?:any |a )?(?:operations?|surger(?:y|ies)))\b/.test(normalized)
+    || /^(?:have|has|had|did|were|was)\b.*\b(?:ever|before|previously|history|prior|past)\b/.test(normalized)
     || /\b(?:history of|in the past|previously|prior)\b/.test(normalized);
   if (historicalQuestion) return false;
 
