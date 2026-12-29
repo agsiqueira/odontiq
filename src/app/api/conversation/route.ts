@@ -590,7 +590,7 @@ function buildPatientContextText(
   lines.push("New information permitted for this answer:");
   lines.push(...formatFactText(disclosureState.allowedThisTurn));
   if (disclosureState.unansweredTopics?.length) {
-    lines.push("Explicitly acknowledge each of these uncertainties in your reply:");
+    lines.push("Stay on the requested topics. Do not add an opening complaint or speculate about symptoms. Explicitly acknowledge each of these uncertainties in your reply:");
     lines.push(...formatFactText(disclosureState.unansweredTopics));
   }
   if (disclosureState.backgroundTurn) lines.push(backgroundPrompt(disclosureState.backgroundTurn));
@@ -614,6 +614,7 @@ function shouldIncludeOpeningGreeting(
   disclosureState: PatientDisclosureState,
 ): boolean {
   return (
+    !disclosureState.unansweredTopics?.length &&
     disclosureState.alreadyDisclosed.length === 0 &&
     disclosureState.allowedThisTurn.length === 0 &&
     disclosureState.latestTopics.length === 0 &&

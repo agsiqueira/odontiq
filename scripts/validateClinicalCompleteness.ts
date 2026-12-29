@@ -71,6 +71,15 @@ async function run() {
   });
   assert(safe.repeatedDrift && clinical.check(safe.text).valid);
 
+  const breathing = turn("case-01", "Is chewing painful and are you having trouble breathing?");
+  assert(!breathing.check("Chewing is painful, but I'm not having trouble breathing.").valid);
+  assert(breathing.check("Chewing hurts and I feel short of breath.").valid);
+  const voice = turn("case-01", "Has your voice changed? Any drug allergies?");
+  assert(!voice.check("My voice might be muffled but I don't think it has changed. I have no known drug allergies.").valid);
+  const surgery = turn("case-04", "Have you had any surgeries? What medications are you taking?");
+  assert(!surgery.check("I've had operations but I'm not sure what kind. I take ibuprofen 400 mg as needed.").valid);
+  assert(!turn("case-02", "Any nausea?").check("I feel queasy, but I'm not sure about nausea.").valid);
+  assert(!turn("case-03", "Any dizziness?").check("My tooth hurts. I'm not sure about dizziness.").valid);
   const family = loadCase("case-03")!.supportingInfo.patientFacts ?? [];
   const preference = "I would like to go to the same clinic as my daughter.";
   assert(assessCanonicalAssertions(preference, family).valid);

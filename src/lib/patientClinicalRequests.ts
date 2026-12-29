@@ -4,7 +4,7 @@ import type { InternalFact, PatientDisclosureFact } from "./patientDisclosure";
 // case is not evidence of a negative symptom. Keep uncertainty turn-local.
 const topics = [
   { intent: "body_aches", label: "body aches", pattern: /\b(?:(?:body|muscle|generalized|all[- ]over) (?:aches?|pains?|soreness)|(?:achy|aching|sore|aches?) all over|(?:whole )?body (?:aches?|hurts?)|myalgias?)\b/i },
-  { intent: "nausea", label: "nausea", pattern: /\b(?:nausea|nauseous|nauseated|sick to (?:my|your) stomach)\b/i },
+  { intent: "nausea", label: "nausea", pattern: /\b(?:nausea|nauseous|nauseated|queasy|sick to (?:my|your) stomach)\b/i },
   { intent: "vomiting", label: "vomiting", pattern: /\b(?:vomit(?:ed|ing)?|thr(?:ow|ew|own|owing) up)\b/i },
   { intent: "dizziness", label: "dizziness", pattern: /\b(?:dizzy|dizziness|light[- ]?headed(?:ness)?)\b/i },
   { intent: "cough", label: "a cough", pattern: /\bcough(?:s|ed|ing)?\b/i },
@@ -23,13 +23,15 @@ export function unknownAnswer(id: string) {
 }
 
 export function acknowledgesUnknown(response: string, id: string): boolean | undefined {
-  const topic = topics.find(t => id === unspecified + t.intent);
+  const topic = topics.find(t => id === unspecified + t.intent ||
+    (t.intent === "surgical_history" && id.endsWith(".surgery-unknown")));
   if (!topic) return;
   const mentions = response.replace(/[’‘]/g, "'")
     .split(/[.!?;]|\b(?:but|however|and I|and my)\b/i)
-    .filter(clause => topic.pattern.test(clause));
+    .filter(clause => topic.pattern.test(clause) || topic.intent === "surgical_history" && /\bsurgery\b/i.test(clause));
   return mentions.length > 0 && mentions.every(clause => uncertainty.test(clause)
-    && !/\b(?:no|never|definitely|certainly|i (?:have|had|don't have|haven't had))\b/i.test(clause.split(uncertainty)[0]));
+    && !/\b(?:no|never|definitely|certainly|i(?:'ve| have| had| don't have| haven't had))\b/i.test(clause.split(uncertainty)[0])
+    && !/\b(?:i've had|i had|i have|i feel|no|never)\b[^.!?;]{0,30}$/i.test(clause.split(topic.pattern)[0].split(uncertainty)[0]));
 }
 
 // Merge explicitly asked concepts with the existing case-specific selector.

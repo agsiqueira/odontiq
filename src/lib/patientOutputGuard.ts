@@ -1,4 +1,4 @@
-import { acknowledgesUnknown } from "./patientClinicalRequests";
+import { acknowledgesUnknown, isUnspecifiedFact } from "./patientClinicalRequests";
 import type { PatientDisclosureFact } from "./patientDisclosure";
 import { patientInstructionLeakage } from "./patientInstructionLeakage";
 import { expressesTransportationFact, hasTransportationUncertainty } from "./patientTransportation";
@@ -38,6 +38,13 @@ export function assessPatientOutputIntegrity(
 
   // A follow-up question cannot serve as evidence for the patient's own answer.
   const statements = spokenText.split(/(?<=[.!?])\s+/).filter(s => !s.endsWith("?")).join(" ").replace(/[’‘]/g, "'");
+  if (requiredFacts.length && requiredFacts.every(isUnspecifiedFact)) {
+    // An opening complaint is unrelated evidence on a focused unknown-only turn.
+    const extra = statements.split(/[.!?;]|\b(?:but|however)\b/i).some(clause =>
+      /\b(?:tooth|jaw|pain|swoll\w*|chew\w*|feeling (?:really )?(?:sick|terrible)|i feel (?:really )?(?:sick|terrible))\b/i.test(clause)
+      && !/\b(?:body|muscle|throat) pain\b/i.test(clause));
+    if (extra) return { valid: false, reason: "unrequested complaint on an uncertainty question" };
+  }
   const missingRequiredFact = requiredFacts.find((fact) => {
     if (requiredFacts.length === 1 && fact.id.endsWith(".surgery-unknown") &&
       /^i(?:'m| am) not sure[.!]?$/i.test(statements)) return false;
@@ -59,6 +66,18 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
 
   // Match polarity within one statement. A negative answer to a different
   // question must not negate a positive symptom in the next sentence.
+  if (/^c1\.(?:dysphagia|dyspnea|voice|drooling)$/.test(fact.id)) {
+    const marker: Record<string, RegExp> = {
+      "c1.dysphagia": /\bswallow\w*\b/i,
+      "c1.dyspnea": /\b(?:breath(?:ing|e)?|dyspnea)\b/i,
+      "c1.voice": /\b(?:voice|muffled|changed)\b/i,
+      "c1.drooling": /\bdrool\w*\b/i,
+    };
+    const clauses = response.split(/[.!?;]|\b(?:but|however|and I)\b/i).filter(c => marker[fact.id].test(c));
+    const denied = clauses.some(c => !/\b(?:upright|sitting)\b/i.test(c)
+      && /\b(?:no|not|never|without|don't|didn't|isn't|hasn't|haven't|den(?:y|ied)|normal(?:ly)?|unchanged|fine|easily)\b/i.test(c));
+    if (denied) return false;
+  }
   const positive: Record<string, RegExp> = {
     fever: /\bfever(?:ish|s)?\b/i,
     chills: /\b(?:chills?|shiver(?:ing|ed)?)\b/i,
@@ -141,7 +160,6 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
     "c4.last-dentist": /\b(?:dentist|dental visit)\b.{0,35}\b(?:five|5)\s+years?\b|\b(?:five|5)\s+years?\b.{0,35}\b(?:dentist|dental visit)\b/i,
     "c4.access": /\buninsured\b|\b(?:no|don't have|do not have|lost)\b.{0,30}\b(?:dental )?insurance\b|\b(?:no|don't have|do not have)\b.{0,35}\bdentist\b.{0,30}\b(?:see|access|available|now)\b|\b(?:arranging|getting)\b.{0,30}\bdental care\b.{0,30}\b(?:take time|a while)\b/i,
     "c4.goal": /\b(?:want|would like|hope)\b.{0,25}\bsave\b.{0,15}\btooth\b/i,
-    "c4.surgery-unknown": /\b(?:not sure|unsure|don't know|do not know|don't remember)\b[^.!?;]{0,45}\b(?:surg\w*|operations?)\b|\b(?:surg\w*|operations?)\b[^.!?;]{0,20}\b(?:not sure|unsure|don't know)\b/i,
     "c4.ibuprofen-frequency-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,55}\b(?:schedule|frequency|number of doses|how often)\b/i,
     "c4.prior-acetaminophen-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,45}\b(?:tylenol|acetaminophen)\b/i,
     "c4.prior-antibiotics-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,45}\bantibiotics?\b/i,
@@ -157,7 +175,6 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
     "c5.prior-antibiotics-current-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,55}\bantibiotics?\b/i,
     "c5.ibuprofen-suitable": /\b(?:no (?:known )?(?:contraindication|reason)|can (?:safely )?take)\b.{0,35}\b(?:ibuprofen|advil|motrin)\b/i,
     "c5.opioid-negative": /\b(?:no|not|never|haven't|have not)\b.{0,55}\b(?:opioids?|opiates?|narcotics?|misus(?:e|ed)|abus(?:e|ed))\b/i,
-    "c5.surgery-unknown": /\b(?:not sure|unsure|don't know|do not know|don't remember)\b[^.!?;]{0,45}\b(?:surg\w*|operations?)\b|\b(?:surg\w*|operations?)\b[^.!?;]{0,20}\b(?:not sure|unsure|don't know)\b/i,
     "c5.alcohol": /\b(?:occasional|occasionally)\b.{0,25}\b(?:alcohol|drink)\b|\b(?:alcohol|drink)\b.{0,25}\b(?:occasional|occasionally)\b/i,
     "c5.illicit-drugs-negative": /\b(?:no|not|don't|do not|never)\b.{0,35}\b(?:illicit|recreational|street) drugs?\b/i,
     "c5.painful-tooth-not-extracted": /\bpainful tooth\b.{0,30}\bstill there\b|\bupper tooth\b.{0,40}\b(?:pulled|extracted)\b/i,

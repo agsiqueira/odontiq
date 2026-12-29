@@ -96,6 +96,10 @@ export function assessCanonicalAssertions(text: string, facts: readonly PatientD
   }
   if (/\b(?:i'm|i am) not your (?:daughter|son|child|sister|brother|wife|husband|mother|father)\b/.test(assertions)
     && /\byou and your (?:daughter|son|child|sister|brother|wife|husband|mother|father)\b/i.test(context.latestStudentMessage ?? "")) return reject("misread coordinated care participants as patient identity");
+  if (/\b(?:i(?:'m| am| feel| felt| have been) (?:a bit |a little |very |really )?(?:tired|fatigued|weak|exhausted)|i have fatigue)\b/.test(assertions)
+    && !/\b(?:tired|fatigue|fatigued|weak|exhausted|sleepless|sleep)\b/.test(corpus)) {
+    return reject("unsupported fatigue or weakness");
+  }
   const concrete = [
     { pattern: /\b(?:my employer|my (?:last |current )?job|i work (?:at|for)|i (?:lost|quit) my job|employer's (?:insurance|plan))\b/, source: /\b(?:employer|employment|job|works?)\b/ },
     { pattern: /\b(?:same|shared|our|my|her|their|work|school|busy|family) (?:work |appointment )?schedules?\b|\b(?:easier|convenient|simpler|save time|hard|difficult)\b[^.!?]{0,60}\b(?:schedul\w*|coordinat\w*|arrang\w*|appointments?|transportation|travel|childcare)\b|\b(?:our|my|her) appointments? (?:together|on the same day)\b/, source: /\b(?:same|shared|work|family) schedules?\b|\b(?:easier|convenient)\b.{0,40}\b(?:scheduling|appointments?|transportation)\b/ },
