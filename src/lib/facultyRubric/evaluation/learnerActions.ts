@@ -7,7 +7,7 @@ import type { FacultyCriterionEvaluation, FacultyEvaluationMessage } from "./typ
 type Action = (sentence: string) => boolean;
 const conditional = /\b(?:if|unless|might|maybe|could|possibly|consider(?:ing)?|instead of|rather than|history of|previously|last time|you said|was told|were told)\b/i;
 const negative = /\b(?:no|not|never|without|against|avoid(?:ing)?|stop(?:ping)?|decline|refuse|cancel|postpone|delay|skip|rule out|ruled out|unlikely|\w+n't)\b/i;
-const plan = /\b(?:we (?:need(?: to)?|should|will|can)|we'll|you (?:need(?: to)?|should)|i (?:recommend|advise|will|want to)|i'd like to|let's|please|i'll|the plan is to)\b/i;
+const plan = /\b(?:we (?:need(?: to)?|should|will|can)|we'll|you (?:need(?: to)?|should)|i (?:recommend|advise|will|want to)|i'd like to|let's|please|i'll|(?:the|our|my) plan is to)\b/i;
 const diagnosis = /\b(?:you (?:have|likely have)|i (?:think|suspect|believe|diagnose)|this (?:is|suggests|looks like|sounds like)|(?:suggest|suggests|indicate|indicates|consistent with|diagnosis is|diagnosis of))\b/i;
 const conflictingAdvice = /\b(?:take|use|give|prescribe|start|recommend)\s+(?:some |an? |more )?(?:ibuprofen|advil|motrin|nsaids?|naproxen|aleve|ketorolac|toradol|diclofenac|celecoxib|celebrex)\b/i;
 const avoidDrug = /\b(?:avoid|do not (?:take|use|give|recommend)|don't (?:take|use|give|recommend)|should not (?:take|use)|shouldn't (?:take|use)|stop taking|recommend against)\s+(?:any |taking |using |giving )?(?:ibuprofen|advil|motrin|nsaids?|naproxen|aleve|ketorolac|toradol|diclofenac|celecoxib|celebrex)\b/i;
@@ -34,7 +34,7 @@ function recommends(target: RegExp): Action {
     const lead = s.slice(0, at);
     // A recommendation for one action cannot be borrowed by a contrast,
     // a question, or a description of another option.
-    return !/\b(?:but|however|whether|discuss|options?|about|ask|decide|alternative|possible|possibly|before|after|decline|refuse|defer|postpone|delay|information|history|instead)\b/i.test(lead)
+    return !/\b(?:but|however|whether|discuss|talk about|options?|about|ask|decide|alternative|possible|possibly|before|after|decline|refuse|defer|postpone|delay|information|history|instead)\b/i.test(lead)
       && (plan.test(lead) || /^(?:give|order|obtain|start|arrange|administer|perform|recommend)\b/i.test(lead));
   });
 }
@@ -100,6 +100,10 @@ const inquiry = /^(?:do(?:es)?|can|is|are|did|what|how|when|any|have|would|has|c
 export function statesAction(criterion: FacultyRubricCriterion, text: string) {
   const check = Object.prototype.hasOwnProperty.call(actions, criterion.name) ? actions[criterion.name] : undefined;
   return normalize(text).split(/(?<=[.!?;])\s+/).some(s => {
+    if (criterion.name === "asked-about-fever" && criterion.evaluationMode === "conversation-question") {
+      return inquiry.test(s) && /\b(?:fevers?|feverish|febrile)\b/i.test(s)
+        && !/\b(?:if|return|come back|seek|check your|measure your|for (?:a )?fever|could cause)\b/i.test(s);
+    }
     if (criterion.name === "asked-about-biting-pain") {
       return inquiry.test(s) && biting.test(s) && pain.test(s) && !/\b(?:stop|avoid|medicine|medication|relieve|improve|help|decrease)\b/i.test(s);
     }
@@ -107,6 +111,21 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
     if (/\b(?:you said|your doctor said|in the past|previously|last time|example|hypothetically|pretend|imagine|quoted)\b/i.test(s) || /^(?:do|does|did|would|could|can|is|are|should|what|how|when|why|have|has|will|may|might)\b/i.test(s)) return false;
     return check(s);
   });
+}
+
+// A general allergy inquiry can elicit medication history, but only the
+// immediately following patient reply can establish that specific finding.
+function medicationAllergyExchange(messages: FacultyEvaluationMessage[]) {
+  const index = messages.findIndex((question, i) => {
+    const answer = messages[i + 1];
+    if (question.role !== "student" || answer?.role !== "patient") return false;
+    const q = normalize(question.content);
+    if (!inquiry.test(q) || !/\b(?:allergies|allergic|allergy)\b/i.test(q) ||
+        /\b(?:food|foods|seasonal|environmental|pollen|if|history of reactions to food)\b/i.test(q)) return false;
+    return /\b(?:(?:medication|drug) allergies|allergic to (?:any )?(?:drugs|medications|medicines|penicillin)|penicillin (?:gives|causes|makes)|hives (?:from|with|after) (?:taking )?penicillin)\b/i.test(answer.content)
+      && !/\b(?:unsure|not sure|don't know|don't remember)\b/i.test(normalize(answer.content));
+  });
+  return index < 0 ? undefined : messages.slice(index, index + 2);
 }
 
 // Fill only missing positive evaluations. Never replace a model decision,
@@ -124,6 +143,20 @@ export function recoverLearnerActions(
   for (const criterion of candidates) {
     if (found.has(criterion.id) || criterion.expectedValue === false ||
       criterion.expectation !== "required") continue;
+    if (criterion.name === "asked-about-general-medication-allergies" &&
+        criterion.evaluationMode === "finding-elicitation") {
+      const exchange = medicationAllergyExchange(messages);
+      if (exchange) extra.push({
+        caseId, criterionId: criterion.id, status: "met", confidence: 0.95,
+        evidence: exchange.map(m => ({
+          source: m.role === "student" ? "student-message" : "patient-response",
+          messageId: m.id, excerpt: m.content,
+        })),
+        rationale: "A learner allergy inquiry elicited a medication-specific reply.",
+        evaluationMethod: "deterministic", evaluatedAt,
+      });
+      continue;
+    }
     const m = students.find(item => statesAction(criterion, item.content));
     if (!m) continue;
     extra.push({

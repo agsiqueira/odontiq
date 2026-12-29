@@ -122,7 +122,7 @@ export async function evaluateSemanticFacultyCriteria({
             response = await textGenerator({
               systemPrompt: batchAttemptNumber === 1
                 ? FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT
-                : `${FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT}\n\nCORRECTION: The prior response could not be parsed. Return one complete JSON object with a results array. Do not use markdown fences, commentary, or trailing text.`,
+                : `${FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT}\n\nCORRECTION: The prior response could not be parsed. Return one complete JSON object with a results array. Use at most one short exact excerpt per finding and one sentence for each rationale. Omit not-met items. When no findings qualify, return {"results":[]}. No Markdown, commentary or trailing text.`,
               temperature: 0.1,
               maxTokens: semanticMaxTokens,
               messages: [
