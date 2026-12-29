@@ -24,6 +24,7 @@ export function requiredFactsForTurn(
   const requiredCase1Ids = new Set(disclosureState.allowedThisTurn.filter((fact) => case1ProtectedIds.has(fact.id)).map((fact) => fact.id));
   const case2ProtectedIds = new Set([
     "c2.location", "c2.duration", "c2.systemic-timeline", "c2.severity", "c2.swelling",
+    "c2.fever", "c2.chills", "c2.weak", "c2.biting",
     "c2.breathing-negative", "c2.liquids-positive", "c2.voice-negative", "c2.drooling-negative",
     "c2.mouth-opening", "c2.healthy", "c2.med", "c2.ibuprofen", "c2.opioid", "c2.nkda",
     "c2.smoking", "c2.alcohol", "c2.illicit-drugs", "c2.access", "c2.prior-antibiotics-unknown",

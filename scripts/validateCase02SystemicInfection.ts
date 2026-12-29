@@ -154,4 +154,14 @@ const lingeringColdCriterion = rubric.criteria.find((criterion) => criterion.id 
 assert.equal(lingeringColdCriterion?.expectation, "neutral");
 assert.equal(lingeringColdCriterion?.weight, 0);
 
+for (const [question, expectedIds] of [
+  ["Do you have fever, chills, body aches, difficulty swallwing, or voice changes?",
+    ["c2.fever", "c2.chills", "c2.liquids-positive", "c2.voice-negative"]],
+  ["Fevers? Chills? Difficulty eating, swallowing, or breathing?",
+    ["c2.fever", "c2.chills", "c2.biting", "c2.liquids-positive", "c2.breathing-negative"]],
+] as const) {
+  const ids = visible(question).map((fact) => fact.id);
+  for (const id of expectedIds) assert.ok(ids.includes(id), `${question} must surface ${id}`);
+}
+
 console.log("Case 2 systemic-infection validation passed.");
