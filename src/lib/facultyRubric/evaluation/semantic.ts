@@ -7,6 +7,7 @@ import {
 } from "@/lib/ai";
 import { facultyRubrics } from "../caseRubrics";
 import type { FacultyRubricCriterion } from "../types";
+import { recoverLearnerActions } from "./learnerActions";
 import { evaluateDeterministicFacultyCriteria } from "./deterministic";
 import { mergeFacultyCriterionEvaluations } from "./merge";
 import {
@@ -283,7 +284,10 @@ export async function evaluateSemanticFacultyCriteria({
 
   return {
     semanticEvaluations,
-    mergedEvaluations: mergeResult.evaluations,
+    mergedEvaluations: recoverLearnerActions(
+      rubric.caseId, candidateCriteria, normalizedInput.messages,
+      mergeResult.evaluations, evaluatedAt,
+    ),
     rejected: [...rejected, ...mergeResult.rejected],
     requestedCriterionIds: candidateCriteria.map((criterion) => criterion.id),
   };

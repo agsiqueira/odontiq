@@ -159,7 +159,10 @@ export async function evaluateFacultyRubricForEncounter({
         : undefined,
     };
   } catch (error) {
-    if (process.env.NODE_ENV !== "production") {
+    // Report only the allow-listed category, never model text or transcript data.
+    if (process.env.NODE_ENV === "production") {
+      console.warn("Faculty evaluation failed", summarizeUnknownError(error));
+    } else {
       console.error("Faculty rubric evaluation pipeline failed.", {
         caseId: encounterInput.caseId,
         transcriptRevision,

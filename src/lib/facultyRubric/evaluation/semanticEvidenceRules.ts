@@ -1,3 +1,4 @@
+import { statesAction } from "./learnerActions";
 import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
 import type { FacultyEvaluationMessage } from "./types";
 import type { FacultyRubricCriterion } from "../types";
@@ -179,8 +180,8 @@ const questionPattern = /(?:\?|^\s*(?:what|when|where|why|how|which|who|do|does|
 const examinationStatementPattern = /\b(?:i (?:see|observe|notice|find|examined|palpated)|on (?:exam|examination)|the exam (?:shows|reveals)|there is|there are)\b/i;
 const speculativeConclusionQuestionPattern = /\b(?:could|would|might|may|is) this (?:be|mean)\b/i;
 const recommendationPattern = /\b(?:i (?:recommend|would|will|can|plan to)|we (?:should|need to|will|can)|you (?:should|need to)|let(?:'s| us)|plan is|start|begin|give|administer|order|obtain|refer|consult|perform|proceed|offer)\b/i;
-const negatedRecommendationPattern = /\b(?:do not|don't|would not|wouldn't|not recommend|no need (?:for|to)|is not needed|isn't needed|avoid)\b/i;
-const conclusionPattern = /\b(?:i (?:think|believe|suspect|diagnose|conclude)|this (?:is|looks|sounds)|you (?:have|may have)|the (?:diagnosis|airway|case|condition)|it (?:is|looks|sounds))\b/i;
+const negatedRecommendationPattern = /\b(?:do not|don't|would not|wouldn't|not recommend|no need (?:for|to)|recommend (?:against|no)|no (?:iv|intravenous|hospital|antibiotics?)|is not needed|isn't needed|avoid(?:ing)?|decline|refuse|postpone|defer)\b/i;
+const conclusionPattern = /\b(?:(?:i am|i'm) concerned about|i (?:think|believe|suspect|diagnose|conclude)|this (?:is|looks|sounds)|you (?:have|may have)|the (?:diagnosis|airway|case|condition)|it (?:is|looks|sounds))\b/i;
 
 export function validateExplicitLearnerEvidence({
   criterion,
@@ -212,7 +213,15 @@ export function validateExplicitLearnerEvidence({
     return { valid: false, reason: "generic-learner-evidence" } as const;
   }
 
-  const relevantMessages = specificLearnerMessages.filter((message) =>
+  if (specificLearnerMessages.some(message => statesAction(criterion, message.content))) {
+    return { valid: true } as const;
+  }
+
+  // Scope the type of speech to the sentence containing the evidence. A
+  // following request for consent must not invalidate an earlier diagnosis.
+  const relevantMessages = specificLearnerMessages.flatMap(message =>
+    message.content.split(/(?<=[.!?;])\s+/).map(content => ({ ...message, content })),
+  ).filter((message) =>
     directlyReferencesCriterion(message.content, criterion),
   );
   if (relevantMessages.length === 0) {
@@ -220,7 +229,14 @@ export function validateExplicitLearnerEvidence({
   }
 
   const structurallyValid = relevantMessages.some((message) => {
-    const content = message.content;
+    const content = message.content.replace(/[’‘]/g, "'");
+    const speculative = /\b(?:might|maybe|could|possibly|would you|should we)\b/i.test(content);
+    if (criterion.evaluationMode === "clinical-statement" &&
+      /\b(?:ruled out|not consistent with|not|do not think|don't think|unlikely|no evidence of)\b/i.test(content) &&
+      !/\b(?:no|not|absent|absence|without)\b/i.test(criterion.title)) return false;
+    if (["clinical-statement", "recommendation", "procedural-choice"].includes(criterion.evaluationMode) &&
+      (speculative || questionPattern.test(content) ||
+       (/\b(?:consider|considering|discuss whether)\b/i.test(content) && !/consider|possible/.test(criterion.name)))) return false;
     switch (criterion.evaluationMode) {
       case "conversation-question":
       case "shared-decision-making":
@@ -253,7 +269,7 @@ export function validateExplicitLearnerEvidence({
       case "patient-education":
         return !questionPattern.test(content);
       case "procedural-choice":
-        return recommendationPattern.test(content);
+        return recommendationPattern.test(content) && !negatedRecommendationPattern.test(content);
       default:
         return true;
     }

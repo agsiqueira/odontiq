@@ -7,6 +7,7 @@ import type {
   FacultyReportRubricCriterion,
   FacultyReportStrength,
 } from "./types";
+import { learnerAvoidsNsaid } from "../evaluation/learnerActions";
 import { validateFacultyReport } from "./validation";
 import {
   FACULTY_REPORT_COMPETENCY_MESSAGES,
@@ -197,6 +198,9 @@ function buildCriticalSafetySummary(
 function buildStrengths(criterionResults: FacultyReportCriterionResult[]): FacultyReportStrength[] {
   return criterionResults
     .filter((criterion) => criterion.supported && criterion.status === "met")
+    .filter(criterion => criterion.score?.expected !== false ||
+      (criterion.criterionId === "C3-MP-007" && criterion.score.observedValue === false &&
+        criterion.evidence.some(e => e.source === "student-message" && learnerAvoidsNsaid(e.excerpt ?? ""))))
     .map((criterion, index) => ({
       criterionId: criterion.criterionId,
       competency: criterion.competency,
@@ -250,6 +254,14 @@ function buildCriterionResult(input: {
   const title = input.rubricCriterion?.title ?? input.criterionScore.criterionId;
   const competency = input.rubricCriterion?.competency ?? input.criterionScore.competency;
   const status = toFacultyReportStatus(input.evaluation?.status ?? input.criterionScore.status);
+  // Negative recommendations are normalized before report generation.
+  // The rubric title names the prohibited act, not what a passing learner did.
+  const avoidance = input.criterionScore.criterionId === "C3-MP-007" && !input.criterionScore.expected;
+  const feedback = avoidance
+    ? status === "met"
+      ? "Advised avoiding NSAIDs given the patient's ulcer history and intolerance."
+      : "Review NSAID recommendations in light of the patient's ulcer history and intolerance."
+    : undefined;
 
   return {
     criterionId: input.criterionScore.criterionId,
@@ -262,7 +274,7 @@ function buildCriterionResult(input: {
     rationale: input.evaluation?.rationale ?? input.rubricCriterion?.rationale,
     evidence: input.evaluation?.evidence ?? [],
     learnerDescription:
-      input.rubricCriterion?.learnerDescription ??
+      feedback ?? input.rubricCriterion?.learnerDescription ??
       input.rubricCriterion?.description ??
       title,
     score: input.criterionScore,
