@@ -1367,7 +1367,9 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
   };
 
   const completeConsultation = async () => {
-    if (isCompletingRef.current) {
+    // A resumed transcript can render before its server sync service is ready.
+    // Do not treat that brief interval as an offline completion.
+    if (isCompletingRef.current || isSyncingEncounterRef.current || patientResponseRequestActiveRef.current) {
       return;
     }
     isCompletingRef.current = true;
@@ -1758,6 +1760,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
                 <Button
                   type="button"
                   className="min-h-12 touch-manipulation rounded-xl bg-[var(--color-action)] text-base font-semibold text-white shadow-[0_8px_20px_rgba(63,166,107,0.18)] hover:bg-[color-mix(in_srgb,var(--color-action)_88%,black)]"
+                  disabled={isSyncingEncounter || isGeneratingPatientResponse || isCompleting}
                   onClick={requestFinishConsultation}
                 >
                   {isCompleting ? "Finishing…" : "Finish Consultation"}

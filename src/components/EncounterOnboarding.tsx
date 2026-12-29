@@ -56,7 +56,12 @@ export function EncounterOnboarding({
                 <div>
                   <h2 className="font-semibold">{step.title}</h2>
                   <p className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">
-                    {step.description}
+                    {"desktopDescription" in step ? (
+                      <>
+                        <span className="lg:hidden">{step.description}</span>
+                        <span className="hidden lg:inline">{step.desktopDescription}</span>
+                      </>
+                    ) : step.description}
                   </p>
                 </div>
               </div>
