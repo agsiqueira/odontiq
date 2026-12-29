@@ -50,6 +50,12 @@ assert.doesNotMatch(
   "Onboarding must not reveal clinical answers or scoring details.",
 );
 
+const exam = encounterOnboardingContent.steps[1];
+assert.match(exam.description, /Select Exam\b/);
+assert.match(exam.desktopDescription, /Examination on the right/);
+assert.match(exam.desktopDescription, /Images.*preview.*Enlarge/);
+assert.doesNotMatch(exam.desktopDescription, /Select Exam\b/i);
+
 const componentSource = readFileSync(
   resolve("src/components/EncounterOnboarding.tsx"),
   "utf8",
