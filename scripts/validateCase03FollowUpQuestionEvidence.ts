@@ -138,11 +138,18 @@ const unrelatedAfterPrior = parse([
 assert.equal(unrelatedAfterPrior.success, false);
 
 assert(priorAccepted.success);
-const legacyEventsDoNotTrigger = applyPatientQuestionClassification({
-  caseId: "case-03",
-  classification: priorAccepted.classification,
+// The state machine derives temporary treatment from a documented proposal
+// together with acceptance. Neither event on its own is sufficient.
+for (const detectedEvents of [{ incisionAndDrainageProposed: true }, { patientAgreedToIncisionAndDrainage: true }]) {
+  const single = applyPatientQuestionClassification({
+    caseId: "case-03", classification: { ...priorAccepted.classification, detectedEvents },
+  });
+  assert.equal(single.selectedQuestionId, undefined);
+}
+const agreedDrainage = applyPatientQuestionClassification({
+  caseId: "case-03", classification: priorAccepted.classification,
 });
-assert.equal(legacyEventsDoNotTrigger.selectedQuestionId, undefined);
+assert.equal(agreedDrainage.selectedQuestionId, "c3-follow-up-needed-question");
 const first = applyPatientQuestionClassification({
   caseId: "case-03",
   classification: {

@@ -1,3 +1,4 @@
+import { completeClinicalRequests, isUnspecifiedFact } from "./patientClinicalRequests";
 import { patientRequestedText } from "./providerTurnScopes";
 import type { CaseData } from "../data/cases";
 import type { ConversationMessage } from "./conversationEngine";
@@ -41,6 +42,8 @@ export type PatientDisclosureState = {
   backgroundTurn?: BackgroundTurn;
   alreadyDisclosed: PatientDisclosureFact[];
   allowedThisTurn: PatientDisclosureFact[];
+  // Explicitly requested unknowns are instructions for this answer only, never case facts.
+  unansweredTopics?: PatientDisclosureFact[];
   latestTopics: PatientDisclosureTopic[];
   isBroadQuestion: boolean;
   asksRestrictedClinicalInterpretation: boolean;
@@ -351,17 +354,22 @@ export function buildPatientDisclosureState({
   const requestedMessage = patientRequestedText(latestStudentMessage);
   const latestClassification = classifyQuestion(requestedMessage);
   const backgroundTurn = interpretBackgroundTurn(requestedMessage, conversation, facts);
-  const selectedFacts = selectAllowedFacts({
+  const initialFacts = selectAllowedFacts({
     caseId: caseData.metadata.id,
     facts,
     classification: latestClassification,
     disclosedFactIds,
     question: requestedMessage,
   });
+  const selectedFacts = latestClassification.providerMessageIntent === "question"
+    && !latestClassification.asksRestrictedClinicalInterpretation
+    && (!backgroundTurn || backgroundTurn.clinicalRequested)
+    ? completeClinicalRequests(requestedMessage, facts, initialFacts)
+    : initialFacts;
   const sourceIds = new Set(backgroundTurn?.requests.map(request => request.sourceId));
   const allowedFacts = backgroundTurn
     ? [...facts.filter(fact => sourceIds.has(fact.id)),
-      ...selectedFacts.filter(fact => fact.id.endsWith(".background-transportation-unknown")),
+      ...selectedFacts.filter(fact => fact.id.endsWith(".background-transportation-unknown") && backgroundTurn.requests.some(request => request.concept.startsWith("travel"))),
       ...facts.filter(fact => /\.access$/.test(fact.id) && /cannot afford|inability to pay/i.test(fact.text) && backgroundTurn.requests.some(request => request.concept === "payment_ability")),
       ...facts.filter(fact => /\.access$/.test(fact.id) && fact.questionIntents.includes("background_insurance") && backgroundTurn.requests.some(request => request.concept === "insurance" && request.subject === "patient")),
       ...(backgroundTurn.clinicalRequested || /\bappointment\b/i.test(requestedMessage) && !backgroundTurn.requests.some(request => request.concept.startsWith("travel")) ? selectedFacts.filter(fact => !fact.id.includes(".background-")) : [])]
@@ -375,7 +383,8 @@ export function buildPatientDisclosureState({
   return {
     backgroundTurn,
     alreadyDisclosed: alreadyDisclosed.map(publicFact),
-    allowedThisTurn: uniqueAllowedFacts.map(publicFact),
+    allowedThisTurn: uniqueAllowedFacts.filter(f => !isUnspecifiedFact(f)).map(publicFact),
+    unansweredTopics: uniqueAllowedFacts.filter(isUnspecifiedFact).map(publicFact),
     latestTopics: latestClassification.topics,
     isBroadQuestion: latestClassification.isBroadQuestion,
     asksRestrictedClinicalInterpretation:
@@ -887,7 +896,8 @@ function selectCaseSpecificAllowedFacts({
     const normalizedQuestion = normalizeText(question);
     const timelineIds = new Set<string>();
     if (asksCase2DentalPainOnset(normalizedQuestion)) timelineIds.add("c2.duration");
-    if (QUESTION_INTENT_PATTERNS.systemic_timeline.test(question)) timelineIds.add("c2.systemic-timeline");
+    if (/\b(?:when|how long|start(?:ed)?|beg[ai]n)\b/.test(normalizedQuestion)
+      && QUESTION_INTENT_PATTERNS.systemic_timeline.test(question.replace(/\bwhen (?:you )?(?:chew|eat|bite)\w*\b/gi, ""))) timelineIds.add("c2.systemic-timeline");
     if (timelineIds.size > 0) return facts.filter((fact) => timelineIds.has(fact.id));
     const symptomIds = new Set<string>();
     if (/\b(?:swell|swelling|swollen|puffy|edema)\b/.test(normalizedQuestion)) symptomIds.add("c2.swelling");

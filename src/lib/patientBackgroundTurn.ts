@@ -32,7 +32,9 @@ export function interpretBackgroundTurn(message: string, conversation: readonly 
     || /\bwhere(?:'s| is)\b.{0,25}\b(?:place|based)\b/.test(q)
     || /\b(?:which|what)\b.{0,25}\bcounty\b/.test(q));
   const residency = /\b(?:residency|establish(?:ed|ing)?)\b.{0,25}\b(?:resident|residency)\b|\bresidency\b|\bresident\w*.{0,25}established?\b/.test(q);
-  const coverage = /\b(?:insurance|insur(?:ed|es|er|ers|ing)|uninsured|coverage|medicaid|dental plan|covered|insurance policy)\b/.test(q)
+  const coverageFollowUp = /\b(?:when|how long ago)\b.{0,15}\b(?:it|that)\s+(?:end|stop|lapse|expire)\b/.test(q)
+    && /\b(?:coverage|medicaid|insurance)\b/.test(normalize(conversation.slice(-2).map(t => t.text).join(" ")));
+  const coverage = coverageFollowUp || /\b(?:insurance|insur(?:ed|es|er|ers|ing)|uninsured|coverage|medicaid|dental plan|covered|insurance policy)\b/.test(q)
     || /\b(?:carry|hold)\b.{0,25}\bplan\b.{0,25}\b(?:dental|care|treatment)\b/.test(q)
     || /\bpolicy\b/.test(q) && /\b(?:have|hold|pay\w*|bill|cover\w*|dental|visit)\b/.test(q)
     || /\b(?:who|what|anyone|anybody)\b.{0,30}\bcover\w*\b.{0,30}\b(?:dental|care|visit|treatment)\b/.test(q);
