@@ -48,6 +48,7 @@ export function patientImmediateResponse({
   priorPatientDialogue?: readonly string[];
 }): string | undefined {
   if (isPatientConversationClosure(message)) return "You're welcome.";
+  if (disclosureState.unansweredTopics?.length) return undefined;
   const background = disclosureState.backgroundTurn;
   if (background && !background.clinicalRequested && background.requests.some(r => r.value === "unknown" || r.concept === "care_coordination")) return backgroundFallback(background);
   if (disclosureState.backgroundTurn && !(caseId === "case-04"
@@ -65,6 +66,9 @@ export function patientImmediateResponse({
   const consentResponse = case3ConsentResponse(caseId, message);
   if (consentResponse) return consentResponse;
 
+  // Do not let a canned single-topic answer bypass a compound request.
+  if (caseId === "case-03" && /\ballerg\w*/i.test(message)
+    && /\b(?:voice|fevers?|chills?|swallow\w*|breath\w*|surg\w*|medical (?:conditions?|history|problems?)|current medications?|medications? you take)\b/i.test(message)) return undefined;
   const case4ThermalResponse = case4GovernedThermalResponse(caseId, message);
   if (case4ThermalResponse) return case4ThermalResponse;
 
