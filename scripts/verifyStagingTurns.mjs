@@ -61,6 +61,22 @@ async function run() {
     // pauses the user's previous active encounter for that same case.
     const pending = [...turns];
     const active = new Set();
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // Every turn can generate a second request and a classifier request.
+    // Share one start clock across workers and back off together on failures.
+    let next = 0;
+    async function submit(payload, i) {
+      for (let attempt=0; ; attempt++) {
+        while (next > Date.now()) await pause(next - Date.now());
+        next = Date.now() + 1550;
+        try { return await api("/api/conversation", payload); }
+        catch (err) {
+          if (attempt || ![429,502,503].includes(err.status)) throw err;
+          next = Date.now() + 65000;
+          emit({stage:"cooldown",index:i,status:err.status});
+        }
+      }
+    }
     async function worker() {
       let errors = 0;
       while (pending.length) {
@@ -85,7 +101,7 @@ async function run() {
           };
           step = "turn";
           const start = Date.now();
-          const a = await api("/api/conversation",payload);
+          const a = await submit(payload, i);
           check(a.success && a.requestId === requestId && a.encounterId === e.id && a.patientMessageId
             && typeof a.response === "string" && a.response.trim());
           result = {...result,http:200,elapsedMs:Date.now()-start,provider:tag(a.provider),
@@ -106,7 +122,7 @@ async function run() {
       }
     }
     step = "tests";
-    await Promise.all([worker(),worker(),worker()]);
+    await Promise.all([worker(),worker()]);
     emit({stage:"finished",runId,encounters:seen.size});
   } finally {
     if (session?.id) {
