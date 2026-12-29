@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
@@ -7,6 +8,7 @@ import {
   Activity,
   ChevronLeft,
   ImageIcon,
+  Maximize2,
   Settings,
   Stethoscope,
   X,
@@ -21,7 +23,7 @@ import { InteractionComposer } from "@/components/InteractionComposer";
 import { InteractionConversation } from "@/components/InteractionConversation";
 import { InteractionExperienceShell } from "@/components/InteractionExperienceShell";
 import { ZoomableExaminationImage } from "@/components/ZoomableExaminationImage";
-import type { OdontIQCase } from "@/lib/cases";
+import type { CaseExamination, OdontIQCase } from "@/lib/cases";
 import { shouldShowEncounterOnboarding } from "@/lib/encounterOnboarding";
 import {
   createCompletedEncounterAttemptId,
@@ -1209,6 +1211,52 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
     }
   };
 
+  const viewExamination = (
+    examination: (typeof orderedExaminations)[number],
+    openViewer = true,
+  ) => {
+    const examinationViewedEvent = createEncounterEvent(
+      "examination_viewed",
+      {
+        examinationId: examination.id,
+        label: examination.label,
+        caseId: patientCase.id,
+        action: "viewed",
+      },
+    );
+    const encounterEvents = [
+      ...state.encounterEvents,
+      examinationViewedEvent,
+    ];
+    const clinicalCoverageResult =
+      detectClinicalChecklistCoverage({
+        caseData: patientCase,
+        encounterEvents,
+        examinationsViewed:
+          getViewedExaminationIds(encounterEvents),
+        existingCoveredChecklistIds:
+          state.coveredChecklistItems,
+      });
+
+    if (openViewer) {
+      dispatch({ type: "openViewer", examinationId: examination.id });
+    }
+    dispatch({
+      type: "recordEvent",
+      event: examinationViewedEvent,
+    });
+    if (
+      clinicalCoverageResult.newlyCoveredChecklistIds.length > 0
+    ) {
+      dispatch({
+        type: "applyCoverage",
+        checklistItemIds:
+          clinicalCoverageResult.newlyCoveredChecklistIds,
+        evidence: clinicalCoverageResult.evidence,
+      });
+    }
+  };
+
   const closeViewerToEncounter = () => {
     dispatch({ type: "closeViewerToEncounter" });
 
@@ -1501,7 +1549,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
     >
       <AudioDebugPanel />
       <EncounterKeyboardFocus />
-      <div className="mx-auto flex h-dvh min-h-0 w-full max-w-[30rem] flex-col px-4 pb-3 pt-4 md:max-w-[48rem] md:px-6">
+      <div className="mx-auto flex h-dvh min-h-0 w-full max-w-[30rem] flex-col px-4 pb-3 pt-4 md:max-w-[48rem] md:px-6 lg:max-w-[100rem]">
         {encounterSyncError ? (
           <div
             role="alert"
@@ -1544,175 +1592,218 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
           </Button>
         </header>
 
-        <InteractionExperienceShell
-          className="mt-2 max-sm:mt-[calc(3.75rem+env(safe-area-inset-top))]"
-          protectedHeightClassName="h-[clamp(10rem,32dvh,15.75rem)] md:h-[clamp(12rem,28dvh,18rem)]"
-          character={
-            <div
-              data-encounter-patient-viewport
-              className="pointer-events-none relative flex h-full w-full justify-center bg-transparent"
-            >
-              <InteractionCharacterStage
-                mode="media"
-                idleSrc={patientCase.assets.rest}
-                talkingSrc={patientCase.assets.talking}
-                alt={`${patientCase.patientName} speaking`}
-                isTalking={isPatientSpeechSegmentActive}
-                breathingSrc={
-                  amaraBreathingAnimationSrc
-                }
-                isBreathing={isAmaraBreathingEffectActive}
-                ref={talkingVideoRef}
-                className="encounter-patient-viewport z-10 h-full w-full max-w-[28rem] md:w-auto md:max-w-[32rem]"
-              />
-            </div>
-          }
-          conversation={
-            <InteractionConversation
-              messages={state.messages}
-              isActive={isConversationOpen}
-              roleLabels={{
-                student: "Student",
-                patient: "Patient",
-              }}
-              bottomPaddingClassName="pb-3"
-              className="!max-h-none h-full min-h-0 flex-1 pt-3"
-            />
-          }
-          conversationFooter={
-            failedPatientResponseRequest ||
-            (mentorIntervention.guidanceCardVisible && mentorIntervention.promptText) ||
-            speechPlayback.needsPlaybackTap ? (
-              <div className="space-y-2">
-                {failedPatientResponseRequest ? (
-                  <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-3 shadow-sm">
-                    <p className="text-sm leading-6 text-red-700" role="status">
-                      {isRetryingPatientResponse
-                        ? patientResponseRetryingMessage
-                        : patientResponseInterruptedMessage}
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="mt-3"
-                      disabled={isRetryingPatientResponse}
-                      onClick={() => void retryPatientResponse()}
-                    >
-                      {isRetryingPatientResponse
-                        ? "Retrying response…"
-                        : "Retry response"}
-                    </Button>
-                  </div>
-                ) : null}
-                {speechPlayback.needsPlaybackTap ? (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-brand)] bg-[var(--color-surface)] px-3 py-2 shadow-sm">
-                    <button
-                      type="button"
-                      onClick={speechPlayback.retryPlayback}
-                      className="min-h-11 flex-1 touch-manipulation rounded-lg bg-[var(--color-action)] px-4 text-sm font-semibold text-white"
-                    >
-                      Tap to hear patient
-                    </button>
-                    <button
-                      type="button"
-                      onClick={speechPlayback.dismissPlaybackRetry}
-                      className="min-h-11 touch-manipulation px-2 text-sm font-semibold text-[var(--color-text-secondary)]"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                ) : null}
-                {mentorIntervention.guidanceCardVisible && mentorIntervention.promptText ? (
-                  <MentorGuidanceCard
-                    promptText={mentorIntervention.promptText}
-                    bullets={getMentorGuidanceBullets(
-                      mentorIntervention.missingCategories,
-                    )}
-                    onDismiss={dismissMentorGuidanceCard}
-                  />
-                ) : null}
+        <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,2.6fr)_minmax(16rem,1fr)] lg:gap-4">
+          <InteractionExperienceShell
+            className="mt-2 max-sm:mt-[calc(3.75rem+env(safe-area-inset-top))] lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto] lg:gap-x-4"
+            characterLayerClassName="lg:pointer-events-auto lg:flex! lg:static lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:h-full! lg:overflow-hidden lg:rounded-2xl lg:bg-[var(--color-surface)]"
+            conversationCardClassName="lg:col-start-2 lg:row-start-1 lg:rounded-2xl"
+            composerCardClassName="lg:col-start-2 lg:row-start-2 lg:rounded-2xl"
+            protectedHeightClassName="h-[clamp(10rem,32dvh,15.75rem)] md:h-[clamp(12rem,28dvh,18rem)] lg:hidden"
+            character={
+              <div
+                data-encounter-patient-viewport
+                className="pointer-events-none relative flex h-full w-full justify-center bg-transparent"
+              >
+                <InteractionCharacterStage
+                  mode="media"
+                  idleSrc={patientCase.assets.rest}
+                  talkingSrc={patientCase.assets.talking}
+                  alt={`${patientCase.patientName} speaking`}
+                  isTalking={isPatientSpeechSegmentActive}
+                  breathingSrc={
+                    amaraBreathingAnimationSrc
+                  }
+                  isBreathing={isAmaraBreathingEffectActive}
+                  ref={talkingVideoRef}
+                  className="encounter-patient-viewport z-10 h-full w-full max-w-[28rem] md:w-auto md:max-w-[32rem] lg:w-full lg:max-w-none"
+                />
               </div>
-            ) : null
-          }
-          composer={
-            <InteractionComposer
-              value={draftQuestion}
-              placeholder="Type your question..."
-              isSubmitting={isGeneratingPatientResponse}
-              isListening={speechRecognition.isListening}
-              isVoiceSupported={speechRecognition.isSupported}
-              errorMessage={
-                failedPatientResponseRequest ? undefined : state.responseError
-              }
-              statusMessage={
-                !state.responseError && !failedPatientResponseRequest
-                  ? voiceInputMessage
-                  : undefined
-              }
-              submitLabel="Send question"
-              leftAction={
-                <button
+            }
+            conversation={
+              <InteractionConversation
+                messages={state.messages}
+                isActive={isConversationOpen}
+                roleLabels={{
+                  student: "Student",
+                  patient: "Patient",
+                }}
+                bottomPaddingClassName="pb-3"
+                className="!max-h-none h-full min-h-0 flex-1 pt-3"
+              />
+            }
+            conversationFooter={
+              failedPatientResponseRequest ||
+              (mentorIntervention.guidanceCardVisible && mentorIntervention.promptText) ||
+              speechPlayback.needsPlaybackTap ? (
+                <div className="space-y-2">
+                  {failedPatientResponseRequest ? (
+                    <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-3 shadow-sm">
+                      <p className="text-sm leading-6 text-red-700" role="status">
+                        {isRetryingPatientResponse
+                          ? patientResponseRetryingMessage
+                          : patientResponseInterruptedMessage}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="mt-3"
+                        disabled={isRetryingPatientResponse}
+                        onClick={() => void retryPatientResponse()}
+                      >
+                        {isRetryingPatientResponse
+                          ? "Retrying response…"
+                          : "Retry response"}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {speechPlayback.needsPlaybackTap ? (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-brand)] bg-[var(--color-surface)] px-3 py-2 shadow-sm">
+                      <button
+                        type="button"
+                        onClick={speechPlayback.retryPlayback}
+                        className="min-h-11 flex-1 touch-manipulation rounded-lg bg-[var(--color-action)] px-4 text-sm font-semibold text-white"
+                      >
+                        Tap to hear patient
+                      </button>
+                      <button
+                        type="button"
+                        onClick={speechPlayback.dismissPlaybackRetry}
+                        className="min-h-11 touch-manipulation px-2 text-sm font-semibold text-[var(--color-text-secondary)]"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  ) : null}
+                  {mentorIntervention.guidanceCardVisible && mentorIntervention.promptText ? (
+                    <MentorGuidanceCard
+                      promptText={mentorIntervention.promptText}
+                      bullets={getMentorGuidanceBullets(
+                        mentorIntervention.missingCategories,
+                      )}
+                      onDismiss={dismissMentorGuidanceCard}
+                    />
+                  ) : null}
+                </div>
+              ) : null
+            }
+            composer={
+              <InteractionComposer
+                value={draftQuestion}
+                placeholder="Type your question..."
+                isSubmitting={isGeneratingPatientResponse}
+                isListening={speechRecognition.isListening}
+                isVoiceSupported={speechRecognition.isSupported}
+                errorMessage={
+                  failedPatientResponseRequest ? undefined : state.responseError
+                }
+                statusMessage={
+                  !state.responseError && !failedPatientResponseRequest
+                    ? voiceInputMessage
+                    : undefined
+                }
+                submitLabel="Send question"
+                leftAction={
+                  <button
+                    type="button"
+                    aria-label="Perform Examination"
+                    onClick={openExaminationSheet}
+                    className="inline-flex min-h-11 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-[var(--color-brand)] bg-[var(--color-surface)] px-3 text-xs font-semibold text-[var(--color-brand)] lg:hidden"
+                  >
+                    <Stethoscope className="size-4" />
+                    Exam
+                  </button>
+                }
+                inputRef={inputRef}
+                inputDataAttribute="encounter-keyboard-input"
+                onInputFocus={() =>
+                  dispatch({ type: "setInputFocused", focused: true })
+                }
+                onInputBlur={() => {
+                  if (keepFocusedModeForExamination.current) {
+                    return;
+                  }
+
+                  dispatch({ type: "setInputFocused", focused: false });
+                }}
+                onSendPointerDown={(event) => {
+                  event.preventDefault();
+                }}
+                onChange={setDraftQuestion}
+                onSubmit={() => {
+                  const text = draftQuestion;
+
+                  void submitStudentMessage(text);
+
+                  if (text.trim()) {
+                    setDraftQuestion("");
+                  }
+
+                  dispatch({ type: "setInputFocused", focused: true });
+                  inputRef.current?.focus({ preventScroll: true });
+                }}
+                onToggleVoiceInput={toggleVoiceInput}
+              />
+            }
+            bottomAction={
+              <div className="mt-2 grid grid-cols-[0.8fr_1fr] gap-2 lg:col-start-2 lg:row-start-3">
+                <Button
                   type="button"
-                  aria-label="Perform Examination"
-                  onClick={openExaminationSheet}
-                  className="inline-flex min-h-11 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-[var(--color-brand)] bg-[var(--color-surface)] px-3 text-xs font-semibold text-[var(--color-brand)]"
+                  disabled={isCompleting}
+                  variant="outline"
+                  className="min-h-12 touch-manipulation rounded-xl border-[var(--color-brand)] bg-[var(--color-surface)] text-base font-semibold text-[var(--color-brand)]"
+                  onClick={requestPauseConsultation}
                 >
-                  <Stethoscope className="size-4" />
-                  Exam
-                </button>
-              }
-              inputRef={inputRef}
-              inputDataAttribute="encounter-keyboard-input"
-              onInputFocus={() =>
-                dispatch({ type: "setInputFocused", focused: true })
-              }
-              onInputBlur={() => {
-                if (keepFocusedModeForExamination.current) {
-                  return;
-                }
-
-                dispatch({ type: "setInputFocused", focused: false });
-              }}
-              onSendPointerDown={(event) => {
-                event.preventDefault();
-              }}
-              onChange={setDraftQuestion}
-              onSubmit={() => {
-                const text = draftQuestion;
-
-                void submitStudentMessage(text);
-
-                if (text.trim()) {
-                  setDraftQuestion("");
-                }
-
-                dispatch({ type: "setInputFocused", focused: true });
-                inputRef.current?.focus({ preventScroll: true });
-              }}
-              onToggleVoiceInput={toggleVoiceInput}
-            />
-          }
-          bottomAction={
-            <div className="mt-2 grid grid-cols-[0.8fr_1fr] gap-2">
-              <Button
-                type="button"
-                disabled={isCompleting}
-                variant="outline"
-                className="min-h-12 touch-manipulation rounded-xl border-[var(--color-brand)] bg-[var(--color-surface)] text-base font-semibold text-[var(--color-brand)]"
-                onClick={requestPauseConsultation}
-              >
-                Pause
-              </Button>
-              <Button
-                type="button"
-                className="min-h-12 touch-manipulation rounded-xl bg-[var(--color-action)] text-base font-semibold text-white shadow-[0_8px_20px_rgba(63,166,107,0.18)] hover:bg-[color-mix(in_srgb,var(--color-action)_88%,black)]"
-                onClick={requestFinishConsultation}
-              >
-                {isCompleting ? "Finishing…" : "Finish Consultation"}
-              </Button>
+                  Pause
+                </Button>
+                <Button
+                  type="button"
+                  className="min-h-12 touch-manipulation rounded-xl bg-[var(--color-action)] text-base font-semibold text-white shadow-[0_8px_20px_rgba(63,166,107,0.18)] hover:bg-[color-mix(in_srgb,var(--color-action)_88%,black)]"
+                  onClick={requestFinishConsultation}
+                >
+                  {isCompleting ? "Finishing…" : "Finish Consultation"}
+                </Button>
+              </div>
+            }
+          />
+          <aside
+            aria-labelledby="desktop-examination-title"
+            className="mt-2 hidden min-h-0 overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 lg:block"
+          >
+            <h2 id="desktop-examination-title" className="text-xl font-semibold">
+              Examination
+            </h2>
+            <div className="mt-4 space-y-3">
+              {orderedExaminations.filter(isFindingsExamination).map((examination) => (
+                <details
+                  key={examination.id}
+                  className="rounded-xl border border-[var(--color-border)] p-3"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) viewExamination(examination, false);
+                  }}
+                >
+                  <summary className="cursor-pointer font-semibold">{examination.label}</summary>
+                  <dl className="mt-2 divide-y divide-[var(--color-border)]">
+                    {examination.findings.map((finding) => (
+                      <div key={finding.label} className="py-2 text-sm">
+                        <dt className="text-[var(--color-text-secondary)]">{finding.label}</dt>
+                        <dd className="font-medium">{finding.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              ))}
+              <DesktopExaminationImages
+                images={orderedExaminations.filter((item) => item.type === "image")}
+                onView={(image) => viewExamination(image, false)}
+              />
+              {orderedExaminations.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  No examination materials are available for this case.
+                </p>
+              ) : null}
             </div>
-          }
-        />
+          </aside>
+        </div>
       </div>
 
       {isPauseDialogOpen ? (
@@ -1760,7 +1851,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
       <section
         id="examination-sheet"
         className={`pointer-events-auto fixed inset-0 z-[120] bg-black/30 ${
-          isExaminationSheetOpen && !selectedExamination ? "block" : "hidden"
+          isExaminationSheetOpen && !selectedExamination ? "block lg:hidden" : "hidden"
         }`}
       >
         <div className="absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-[var(--elevation-subtle)]">
@@ -1784,47 +1875,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
                   type="button"
                   data-examination-id={examination.id}
                   onClick={() => {
-                    const examinationViewedEvent = createEncounterEvent(
-                      "examination_viewed",
-                      {
-                        examinationId: examination.id,
-                        label: examination.label,
-                        caseId: patientCase.id,
-                        action: "viewed",
-                      },
-                    );
-                    const encounterEvents = [
-                      ...state.encounterEvents,
-                      examinationViewedEvent,
-                    ];
-                    const clinicalCoverageResult =
-                      detectClinicalChecklistCoverage({
-                        caseData: patientCase,
-                        encounterEvents,
-                        examinationsViewed:
-                          getViewedExaminationIds(encounterEvents),
-                        existingCoveredChecklistIds:
-                          state.coveredChecklistItems,
-                      });
-
-                    dispatch({
-                      type: "openViewer",
-                      examinationId: examination.id,
-                    });
-                    dispatch({
-                      type: "recordEvent",
-                      event: examinationViewedEvent,
-                    });
-                    if (
-                      clinicalCoverageResult.newlyCoveredChecklistIds.length > 0
-                    ) {
-                      dispatch({
-                        type: "applyCoverage",
-                        checklistItemIds:
-                          clinicalCoverageResult.newlyCoveredChecklistIds,
-                        evidence: clinicalCoverageResult.evidence,
-                      });
-                    }
+                    viewExamination(examination);
                   }}
                   className="flex min-h-14 w-full touch-manipulation items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-4 text-left font-semibold text-[var(--color-text-primary)]"
                 >
@@ -1907,6 +1958,110 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
       ) : null}
     </main>
   );
+}
+
+type ExaminationImage = Extract<CaseExamination, { type: "image" }>;
+
+function DesktopExaminationImages({
+  images,
+  onView,
+}: {
+  images: ExaminationImage[];
+  onView: (image: ExaminationImage) => void;
+}) {
+  const [previewId, setPreviewId] = useState<string>();
+  const preview = images.find((image) => image.id === previewId);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const viewer = useRef<HTMLDialogElement>(null);
+  const [enlarged, setEnlarged] = useState(false);
+
+  useEffect(() => {
+    if (previewId) previewButton.current?.scrollIntoView({ block: "nearest" });
+  }, [previewId]);
+
+  if (!images.length) return null;
+
+  return (
+    <details
+      className="rounded-xl border border-[var(--color-border)] p-3"
+      onToggle={(event) => {
+        if (!event.currentTarget.open) setPreviewId(undefined);
+      }}
+    >
+      <summary className="cursor-pointer font-semibold">Images</summary>
+      <div className="mt-2 grid gap-2">
+        {images.map((image) => (
+          <Button
+            key={image.id}
+            type="button"
+            variant="outline"
+            data-examination-id={image.id}
+            aria-expanded={image.id === previewId}
+            className="h-auto min-h-11 justify-start whitespace-normal text-left aria-expanded:border-[var(--color-brand)] aria-expanded:text-[var(--color-brand)]"
+            onClick={() => {
+              if (previewId === image.id) {
+                setPreviewId(undefined);
+                return;
+              }
+              setPreviewId(image.id);
+              onView(image);
+            }}
+          >
+            <ImageIcon aria-hidden="true" />
+            {image.label}
+            {image.id === previewId ? <X aria-hidden="true" className="ml-auto" /> : null}
+          </Button>
+        ))}
+        {preview ? (
+          <>
+            <button
+              ref={previewButton}
+              type="button"
+              aria-label={`Enlarge ${preview.label}`}
+              aria-haspopup="dialog"
+              className="scroll-mb-6 cursor-zoom-in overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] focus-visible:outline-2 focus-visible:outline-offset-2"
+              onClick={() => {
+                setEnlarged(true);
+                viewer.current?.showModal();
+              }}
+            >
+              <span className="relative block aspect-[4/3] max-h-[35dvh] w-full bg-black">
+                <Image src={preview.file} alt={preview.label} fill unoptimized className="object-contain" />
+              </span>
+              <span className="flex min-h-10 items-center justify-center gap-2 text-sm font-semibold text-[var(--color-brand)]">
+                <Maximize2 aria-hidden="true" className="size-4" />
+                Enlarge
+              </span>
+            </button>
+            <dialog
+              ref={viewer}
+              aria-label={preview.label}
+              onClose={() => setEnlarged(false)}
+              className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden rounded-none border-0 bg-black p-0 text-white"
+            >
+              <div className="absolute inset-x-0 top-0 z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-black/70 p-4">
+                <button type="button" onClick={() => viewer.current?.close()} className="flex min-h-11 items-center gap-1 justify-self-start px-3">
+                  <ChevronLeft aria-hidden="true" className="size-5" />
+                  Back
+                </button>
+                <p className="truncate font-semibold">{preview.label}</p>
+                <button type="button" aria-label="Close examination viewer" onClick={() => viewer.current?.close()} className="inline-flex size-11 items-center justify-center justify-self-end">
+                  <X aria-hidden="true" className="size-5" />
+                </button>
+              </div>
+              {enlarged ? <ZoomableExaminationImage src={preview.file} alt={preview.label} /> : null}
+            </dialog>
+          </>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+function isFindingsExamination(
+  examination: CaseExamination,
+): examination is Exclude<CaseExamination, { type: "image" }> {
+  return "findings" in examination;
 }
 
 function MentorGuidanceCard({
