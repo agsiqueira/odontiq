@@ -14,6 +14,37 @@ const topics = [
   { intent: "surgical_history", label: "my surgical history", pattern: /\b(?:surgical history|surgeries|operations?|(?:had|previous|prior|past|any|undergone) (?:any |a )?surgery)\b/i },
 ] as const;
 
+// A request about remedies for this pain differs from an inventory of all
+// prescriptions, contraindications, antibiotics and past medication history.
+function asksPainRemedy(question: string) {
+  return /^(?:(?:have you|did you|are you) (?:already )?(?:take|taken|tried|try|taking|used|use) (?:anything|any (?:pain )?(?:meds|medicine|medication))|what (?:have you (?:taken|tried|used)|did you (?:take|try|use)|are you taking)) (?:so far )?(?:for|to help with|to relieve) (?:the |your |this )?(?:tooth |dental )?(?:pain|toothache)(?: (?:yet|so far|at home))?[?.!]*$/i.test(question.trim());
+}
+
+export function focusedRequestFacts(
+  question: string, previousQuestion: string, caseId: string, facts: InternalFact[],
+): InternalFact[] | undefined {
+  const remedyIds: Record<string, string[]> = {
+    "case-01": ["c1.otc-unknown"],
+    "case-02": ["c2.med"],
+    "case-03": ["c3.ibuprofen", "c3.prior-acetaminophen-unknown"],
+    "case-04": ["c4.medication"],
+    "case-05": ["c5.med"],
+  };
+  const q = question.trim().replace(/[?.!]+$/, "");
+  const only = (ids: string[]) => {
+    const exact = facts.filter(f => ids.includes(f.id));
+    return exact.length === ids.length ? exact : undefined;
+  };
+  if (asksPainRemedy(question) && remedyIds[caseId]) return only(remedyIds[caseId]);
+  if (caseId === "case-05" && /^(?:what number would you give (?:it|the pain)|how bad is (?:it|the pain)) (?:from |on a scale of )?(?:zero|0|one|1) (?:to|-) (?:10|ten)$/i.test(q)) return only(["c5.severity"]);
+  if (caseId === "case-02" && /^(?:when did (?:that|it) (?:start|begin)|how long has (?:it|that) been going on)$/i.test(q)
+    && /\b(?:swelling|swollen|puffy)\b/i.test(previousQuestion)
+    && !/\b(?:pain|fever|toothache)\b/i.test(previousQuestion)) return only(["c2.swelling"]);
+  if (caseId === "case-04" && /^(?:did it (?:use|used) to|what about (?:earlier|before))$/i.test(q)
+    && /\bcold\b/i.test(previousQuestion) && !/\b(?:hot|heat|bite|biting)\b/i.test(previousQuestion)) return only(["c4.cold-prior"]);
+  return undefined;
+}
+
 const unspecified = "unspecified.";
 const uncertainty = /\b(?:not (?:really |quite )?sure|unsure|uncertain|(?:don't|do not) (?:know|remember|recall)|(?:can't|cannot) (?:say|remember|recall|tell))\b/i;
 
@@ -48,6 +79,12 @@ export function completeClinicalRequests(
     explicit.push(...matching);
     return matching.length > 0;
   };
+  if (/\b(?:zero|0|one|1)\s*(?:to|-)\s*(?:10|ten)\b/i.test(question)
+    && /\b(?:how bad|severity|pain|rate your pain)\b/i.test(question)) {
+    const severity = facts.find(f => f.id === "c5.severity");
+    if (severity) explicit.push(severity);
+  }
+  if (/\b(?:comes? on by itself|without (?:a )?trigger)\b/i.test(question)) add("spontaneous_pain");
   for (const topic of topics) {
     if (!topic.pattern.test(question) || (timingOnly && topic.intent === "chills")) continue;
     if (add(topic.intent)) continue;
@@ -88,7 +125,7 @@ export function completeClinicalRequests(
     f.questionIntents.some(intent => intent !== "pain" && intent !== "current_pain"));
   if (explicit.length === 1 && explicit[0].id.endsWith(".nkda")
     && /\b(?:medication allergies|allerg\w* to (?:any )?medications?)\b/i.test(question)) return explicit;
-  if (!hasUnknown && explicit.length === 1 && selected.length && !explicit[0].id.endsWith(".no-fever")) return selected;
+  if (!hasUnknown && explicit.length === 1 && selected.length && !/(?:\.no-fever|c5\.(?:severity|spontaneous))$/.test(explicit[0].id)) return selected;
   return [...keep, ...explicit];
 }
 

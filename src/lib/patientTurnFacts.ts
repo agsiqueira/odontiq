@@ -1,3 +1,4 @@
+import { case3ConsentResponse } from "./case3ConsentResponse";
 import { isUnspecifiedFact } from "./patientClinicalRequests";
 import { patientRequestedText } from "./providerTurnScopes";
 import { isPatientPainLocationQuestion, isPatientPainSeverityQuestion, type PatientDisclosureState } from "./patientDisclosure";
@@ -64,7 +65,12 @@ export function requiredFactsForTurn(
   ]);
   const requiredCase5Ids = new Set(disclosureState.allowedThisTurn.filter((fact) => case5ProtectedIds.has(fact.id)).map((fact) => fact.id));
   const asksDuration = /\b(?:how long|duration|how many days|when.{0,20}(?:start|begin))\b/i.test(studentMessage);
-  const asksLocation = isPatientPainLocationQuestion(studentMessage);
+  // A provider may name the tooth while asking consent for drainage.
+  // A separate question about location still requires a location answer.
+  const namedInProposal = case3ConsentResponse("case-03", studentMessage)
+    && visible.some(f => f.id === "c3.location")
+    && !/\b(?:where|which tooth|what tooth|which side)\b/i.test(studentMessage);
+  const asksLocation = !namedInProposal && isPatientPainLocationQuestion(studentMessage);
   const asksAllergies = /\b(?:allerg|penicillin|reaction)\b/i.test(studentMessage);
   const asksSmoking = /\b(?:smok|tobacco|cigarette)\b/i.test(studentMessage);
   const asksMedicalHistory = /\b(?:medical (?:history|conditions?)|health (?:history|conditions?|problems?)|ulcers?)\b/i.test(studentMessage);
@@ -77,7 +83,7 @@ export function requiredFactsForTurn(
   return visible.filter((fact) =>
     isUnspecifiedFact(fact) || backgroundRequiredIds.has(fact.id) ||
     requiredCase1Ids.has(fact.id) || requiredCase2Ids.has(fact.id) || requiredCase3Ids.has(fact.id) || requiredCase4Ids.has(fact.id) || requiredCase5Ids.has(fact.id) ||
-    (asksDuration && /\.duration$/.test(fact.id)) ||
+    (asksDuration && !disclosureState.focusedRequest && /\.duration$/.test(fact.id)) ||
     (asksLocation && /\.location$/.test(fact.id)) ||
     (asksAllergies && /\.(?:penicillin|hives|nkda)$/.test(fact.id)) ||
     (asksSmoking && /\.smoking$/.test(fact.id)) ||
