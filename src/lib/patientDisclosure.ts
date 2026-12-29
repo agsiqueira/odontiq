@@ -127,7 +127,8 @@ const QUESTION_INTENT_PATTERNS: Record<string, RegExp> = {
   biting: /\b(bite|biting|chew|chewing|tap|tapping|pressure)\b/i,
   percussion: /\b(?:tap|tapping|percussion|percuss)\w*\b/i,
   gum_palpation: /\b(?:gum|gums|gingiva|area|here|this)\b.*\b(?:press|pressure|palpat|touch|tender)\w*\b|\b(?:press|pressure|palpat|touch|tender)\w*\b.*\b(?:gum|gums|gingiva|area|here|this)\b/i,
-  pain_quality: /\b(?:what.*feel\w*|describe.*pain|(?:describe|how).*\b(?:tooth|pain)\b.*feel\w*|quality|throbb|sharp|dull|aching)\b/i,
+  // "Aching all over" asks about body aches, not the quality of dental pain.
+  pain_quality: /\b(?:what.*feel\w*|describe.*pain|(?:describe|how).*\b(?:tooth|pain)\b.*feel\w*|quality|throbb|sharp|dull|aching(?!\s+all\s+over\b))\b/i,
   pain_severity: /\b(how bad|how severe|severity|pain level|scale|rate|out of ten|\/10)\b/i,
   radiation: /\b(travel|radiat|spread anywhere|go anywhere|ear)\b/i,
   ibuprofen_tolerance: /\b(ibuprofen|advil|motrin|nsaid)\b.*\b(bother|upset|stomach|tolerat|reaction|contraindication|can (?:i|you) take|okay|safe)|\b(bother|upset|stomach|tolerat|reaction|contraindication|can (?:i|you) take|okay|safe)\b.*\b(ibuprofen|advil|motrin|nsaid)\b/i,
