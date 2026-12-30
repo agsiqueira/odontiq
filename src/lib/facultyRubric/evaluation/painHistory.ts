@@ -81,7 +81,7 @@ export function painHistoryExchange(name: string, messages: FacultyEvaluationMes
 
 const intensity = /\b(?:how (?:bad|intense|strong|severe|much)|scale|rate|severity|intensity|out of (?:ten|10)|(?:to|through) (?:ten|10))\b/i;
 const nine = /\b(?:nine|9)\s*(?:\/|out of)\s*(?:ten|10)\b|^(?:a |about (?:a )?)?(?:9|nine)[.!]?$/i;
-const spontaneous = /\b(?:spontaneous(?:ly)?|unprovoked|on (?:its|their) own|by itself|(?:without|no) (?:any |a )?(?:trigger|stimulus|reason|provocation)|out of (?:the )?nowhere)\b/i;
+const spontaneous = /\b(?:spontaneous(?:ly)?|unprovoked|on (?:its|their) own|by itself|without (?:you )?(?:doing anything|touching|eating|biting|chewing)(?: to (?:it|the tooth))?|(?:without|no) (?:any |a )?(?:trigger|stimulus|reason|provocation)|out of (?:the )?nowhere)\b/i;
 
 function elicited(pairs: Exchange[], topic: RegExp, answer: RegExp) {
   return pairs.some(pair =>
@@ -137,7 +137,7 @@ export function spontaneousOrNightPain(pair: Exchange) {
   if (elicited([pair], spontaneous, spontaneous)) return true;
   if (spontaneous.test(q) && !denied.test(q) && !/\b(?:and|or)\b/i.test(q) &&
       /^(?:does|did|is|has)\b/i.test(q) && /^(?:yes|it does|yeah)[.!]?$/i.test(a)) return true;
-  const night = /\b(?:at night|last night|overnight|every night|all night|during the night|nighttime|nocturnal|middle of the night)\b/i;
+  const night = /\b(?:at night|in the night|last night|overnight|every night|all night|during the night|nighttime|nocturnal|middle of the night)\b/i;
   return (supports(pair, true) && (night.test(q) || night.test(a))) ||
     elicited([pair], sleepTopic, /\b(?:pain|hurts?|aches?)\b.{0,25}\b(?:at night|overnight|during the night)\b|\b(?:night|nighttime|nocturnal) pain\b/i);
 }

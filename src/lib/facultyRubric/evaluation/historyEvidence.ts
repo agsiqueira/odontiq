@@ -29,8 +29,8 @@ function finding(topic: RegExp, answer: RegExp, symptom?: RegExp, ability?: RegE
 }
 
 const breathing = /\b(?:breath(?:e|ing|less(?:ness)?)?|dyspnea|airways?|short of air|winded)\b/;
-const position = /\b(?:(?:lie|lying|lay|laying) (?:down|flat|on your back)|supine|flat on your back|orthopnea)\b/;
-const breathProblem = /\b(?:short(?:ness)? of breath|trouble breathing|difficulty breathing|breathless|dyspnea|(?:can't|cannot|hard to|difficult to) breathe|breathing.{0,32}(?:strange|noisy|hard|worse|difficult)|(?:noisy|labored) breathing|block\w* (?:my |the )?airways?)\b/;
+const position = /\b(?:(?:lie|lying|lay|laying) (?:down|back|flat|on your back)|supine|flat on your back|orthopnea)\b/;
+const breathProblem = /\b(?:short(?:ness)? of breath|trouble breathing|difficulty breathing|breathless|dyspnea|choking|(?:can't|cannot|hard to|difficult to) breathe|breathing.{0,32}(?:strange|noisy|hard|worse|difficult)|(?:noisy|labored) breathing|block\w* (?:my |the )?airways?)\b/;
 
 function positional(turns: Turn[]) {
   for (const [i, t] of turns.entries()) {
@@ -51,7 +51,7 @@ const drool = finding(/\b(?:drool\w*|saliva|secretions?)\b/,
   /\b(?:drool\w*|(?:can't|cannot|unable to|trouble|difficulty) (?:swallow\w*|handl\w*|manag\w*) (?:my )?(?:saliva|secretions?))\b/, /\b(?:drool\w*|trouble|difficulty)\b/);
 
 const penicillin = /\b(?:penicillin|amoxicillin|ampicillin|augmentin)\b/;
-const allergy = /\b(?:allerg(?:ic|ies|y)|reaction\w*|hives|anaphylaxis)\b/;
+const allergy = /\b(?:allerg(?:ic|ies|y)|react(?:ed|ing|ions?)?|hives|anaphylaxis)\b/;
 function allergyQuestion(q: string) {
   return allergy.test(q) && !/\b(?:seasonal|pets?|food|pollen|latex|for (?:your )?allergies|allergy (?:medicine|medication)|if|prescribe)\b/.test(q);
 }
@@ -60,6 +60,8 @@ function penicillinStatus(turns: Turn[]) {
     if (!allergyQuestion(q) || uncertain.test(t.answer)) return false;
     if (penicillin.test(q) && t.questions.length === 1 && /^(?:yes|no|nope|none|i am|i am not|i'm not)[.!]?$/.test(t.answer) &&
         !/\b(?:and|or|what|which|when|why|how)\b|,/.test(q)) return true;
+    if (penicillin.test(q) && t.questions.length === 1 && !/\b(?:and|or|also|if|other)\b|,/.test(q) &&
+        /^(?:(?:yes|no)[, ]+)?i(?:'m| am) (?:not )?allergic to (?:it|that)[.!]?$/.test(t.answer)) return true;
     return clauses(t.answer).some(a => penicillin.test(a) &&
       /\b(?:allergic to|allergy to|penicillin allergy|reaction to|tolerate|hives|rash|anaphylaxis)\b/.test(a) &&
       !/\b(?:family|mother|father|child|heard|ask|wonder|test|if|whether)\b/.test(a));
@@ -68,11 +70,11 @@ function penicillinStatus(turns: Turn[]) {
 
 const chills = /\b(?:chills?|shivering)\b/;
 const weak = /\b(?:weak(?:ness)?|fatigued?|tired\w*|exhaust\w*|run[- ]down|low energy)\b/;
-const timeline = /\b(?:how (?:long|many days)|when (?:did|was)|since when|start\w*|beg[ai]n|onset|(?:seven|7) days?|a week)\b/;
+const timeline = /\b(?:how (?:long|many days)|when (?:did|was)|since when|start\w*|beg[ai]n|onset|over the (?:last|past) week|(?:seven|7) days?|a week)\b/;
 const tooth = /\b(?:teeth|tooth\w*|molar|hurts?|hurt\w*|pain\w*|ache\w*)\b/;
 function firstWeek(turns: Turn[]) {
   return first(turns, (q, t) => timeline.test(q) && !/\b(?:swelling|fever|antibiotics?|medications?)\b/.test(q) &&
-    (tooth.test(q) || tooth.test(t.answer)) && confirmed(t.answer, /\b(?:(?:seven|7)[- ]days?|(?:one|a|1) week)\b/));
+    (tooth.test(q) || tooth.test(t.answer) || t.questions.some(s => tooth.test(s)) && /\b(?:it|this|that)\b/.test(q)) && confirmed(t.answer, /\b(?:(?:seven|7)[- ]days?|(?:one|a|1) week)\b/));
 }
 
 function systemic(turns: Turn[]) {
@@ -100,14 +102,14 @@ function intolerance(turns: Turn[]) {
   if (!ulcer) return;
   const issue = turns.find(t => t.questions.some(q => nsaid.test(q) && !/\b(?:recommend|should|prescribe|would you like|avoid)\b/.test(q)) &&
     clauses(t.answer).some(a => nsaid.test(a) && !uncertain.test(a) && !denied.test(a) &&
-      /\b(?:upset\w*|irritat\w*|hurts?|pain|intoleran\w*|can't tolerate)\b/.test(a) &&
+      /\b(?:upset\w*|bother\w*|irritat\w*|hurts?|pain|intoleran\w*|can't tolerate)\b/.test(a) &&
       /\b(?:stomach|ulcers?|gastric|intoleran\w*|can't tolerate)\b/.test(a)));
   if (issue) return cite(...turns.filter(t => t === ulcer || t === issue));
 }
 
 function returnedPain(turns: Turn[]) {
   const sequence = turns.find(t => t.questions.some(q => tooth.test(q)) && t.questions.some(q =>
-    /\b(?:stop\w*|went away|go away|goes away|come back|return\w*|course|progress\w*)\b/.test(q)) &&
+    /\b(?:stop\w*|went away|go away|goes away|come back|return\w*|course|progress\w*|(?:pain|ache) (?:been )?like over|changed? (?:over|since))\b/.test(q)) &&
     clauses(t.answer).some(a => !denied.test(a) && !uncertain.test(a) &&
       /\b(?:stopped|went away|resolved|subsided|disappeared)\b.{0,55}\b(?:returned|came back|recurred|started again)\b/.test(a)));
   const duration = turns.find(t => t.questions.some(q => timeline.test(q) && (tooth.test(q) || /\b(?:back|return\w*|start\w*)\b/.test(q))) &&
@@ -117,7 +119,9 @@ function returnedPain(turns: Turn[]) {
 }
 
 function hives(turns: Turn[]) {
-  return first(turns, (q, t) => allergyQuestion(q) && clauses(t.answer).some(a =>
+  return first(turns, (q, t) => allergyQuestion(q) && clauses(t.answer.replace(
+    /\bpenicillin[.!] (?:it|that) (?:gives|gave|causes|caused) me\b/g, "penicillin gives me",
+  )).some(a =>
     penicillin.test(a) && /\bhives\b/.test(a) && !denied.test(a) && !uncertain.test(a) &&
     !/\b(?:amoxicillin|ampicillin|augmentin|aspirin|sulfa|ibuprofen|food|latex|pollen)\b/.test(a)));
 }
@@ -132,10 +136,10 @@ function bilateral(turns: Turn[]) {
 
 function dentalCourse(turns: Turn[]) {
   const focus = turns.find(t => t.questions.some(q => tooth.test(q) && /\b(?:where|which|what (?:tooth|side)|location)\b/.test(q)) &&
-    confirmed(t.answer, /\b(?:left[- ](?:mandibular|lower)|(?:mandibular|lower)[- ]left) (?:back )?(?:tooth|molar)\b/));
+    confirmed(t.answer, /\b(?:(?:back )?(?:tooth|molar) (?:on (?:the |my )?)?(?:bottom|lower) left|(?:left[- ](?:mandibular|lower)|(?:mandibular|lower)[- ]left) (?:back )?(?:tooth|molar))\b/));
   if (!focus) return;
   for (const [i, t] of turns.entries()) {
-    if (!confirmed(t.answer, /\b(?:worse|worsening|getting bigger|spreading|growing|increased)\b/)) continue;
+    if (!confirmed(t.answer, /\b(?:worse|worsening|getting bigger|spreading|growing|increased|(?:came on|grew|spread) (?:very )?(?:fast|quickly|rapidly))\b/)) continue;
     const progression = /\b(?:how (?:fast|quickly)|spread\w*|worse\w*|chang\w*|grow\w*|progress\w*|bigger)\b/;
     const direct = t.questions.some(q => swelling.test(q) && progression.test(q));
     const prior = turns[i - 1];
@@ -164,6 +168,43 @@ function airwayNegatives(turns: Turn[]) {
   return negativeScreen(turns, required);
 }
 
+// Eliciting gum swelling alone is not enough to diagnose an intraoral
+// abscess. Require a confirming finding from the learner or an explicit
+// answer about the abscess itself.
+function oralAbscess(turns: Turn[]) {
+  const location = /\b(?:intra[- ]?oral|inside (?:the |your |my )?mouth|gum\w*|gingiva\w*)\b/;
+  const collection = /\b(?:abscess|pocket of pus)\b/;
+  // Direct examination also establishes the finding without a patient reply.
+  const examined = turns.find(t => t.question.content.toLowerCase().split(/(?<=[.!?;])\s+/).some(s =>
+    /\b(?:on exam\w*|i (?:can )?(?:see|find|observe)|the exam\w* (?:shows|reveals))\b/.test(s) &&
+    location.test(s) && collection.test(s) && !s.includes("?") && !denied.test(s) && !uncertain.test(s) &&
+    !/\b(?:if|possible|could|would|history|reported|said|imagine|suspect|rule\w* out)\b/.test(s)));
+  if (examined) return [examined.question];
+  for (const [i, t] of turns.entries()) {
+    if (!t.questions.some(q => (location.test(q) || collection.test(q)) &&
+        /\b(?:swelling|swollen|lump|bump|pus|abscess|drainage)\b/.test(q)) ||
+        !location.test(t.answer) || uncertain.test(t.answer) || denied.test(t.answer)) continue;
+    if (collection.test(t.answer)) return cite(t);
+    if (!/\b(?:swelling|swollen|lump|bump|pus)\b/.test(t.answer)) continue;
+    const finding = turns.slice(i + 1).find(v => v.question.content.toLowerCase().split(/(?<=[.!?;])\s+/).some(s =>
+      !s.includes("?") && !denied.test(s) && !uncertain.test(s) &&
+      !/\b(?:if|possible|could|might|reported|said|suggested|history|suspect|check for|ruled out)\b/.test(s) &&
+      /\b(?:there's|there is|you have|i (?:can )?see|the exam shows)\b/.test(s) && collection.test(s) && location.test(s)));
+    if (finding) return [...cite(t), finding.question];
+  }
+}
+
+function accessAndPreference(turns: Turn[]) {
+  const barrier = turns.find(t => t.questions.some(q =>
+    /\b(?:dentist|dental (?:visit|insurance|care)|insurance|coverage|costs?)\b/.test(q)) &&
+    !uncertain.test(t.answer) && /\b(?:no (?:dental )?insurance|uninsured|(?:don't|do not) have (?:dental )?insurance|cannot afford|can't afford)\b/.test(t.answer));
+  const goal = turns.find(t => t.questions.some(q =>
+    /\b(?:keep|save|preserve)\b.{0,24}\b(?:tooth|it)\b/.test(q)) &&
+    !uncertain.test(t.answer) && !denied.test(t.answer) &&
+    /\b(?:save|keep|preserve) (?:my |this |the |that )?(?:tooth|it)\b/.test(t.answer));
+  if (barrier && goal) return cite(...turns.filter(t => t === barrier || t === goal));
+}
+
 const rules = new Map<string, Rule>();
 function register(ids: string[], select: Rule["select"], rationale: string) {
   for (const id of ids) rules.set(id, { select, rationale });
@@ -178,7 +219,7 @@ register(["C1-IG-008", "C1-CF-006"], drool, "The student elicited drooling or di
 register(["C1-CF-001"], finding(breathing, breathProblem,
   /\b(?:short of breath|trouble breathing|difficulty breathing|breathless|dyspnea)\b/, /\b(?:can you breathe|breathing (?:normally|okay|fine))\b/), "The student elicited a breathing problem.");
 register(["C1-CF-003"], finding(/\b(?:swallow\w*|dysphagia|odynophagia)\b/,
-  /\b(?:(?:can't|cannot|hard to|painful to|hurts? to|unable to) swallow|(?:trouble|difficulty|painful|pain when) swallowing|swallow\w*.{0,20}(?:hurts?|difficult|hard|painful)|dysphagia)\b/,
+  /\b(?:(?:can't|cannot|hard to|painful to|hurts? to|unable to) swallow|(?:trouble|difficulty|painful|pain when) swallowing|swallow\w*.{0,20}(?:hurts?|difficult|hard|painful)|(?:can't|cannot|unable to) get (?:any )?(?:liquids?|water|fluids?) down|dysphagia)\b/,
   /\b(?:trouble|difficult\w*|hurt\w*|pain\w*|hard|dysphagia)\b/, /\b(?:can you swallow|able to swallow|swallowing (?:normally|okay|fine))\b/),
   "The patient confirmed difficulty swallowing in response to a swallowing question.");
 register(["C1-CF-005"], finding(/\b(?:voice|muffled|hoarse)\b/, /\b(?:muffled|hoarse|voice (?:has )?(?:changed|sounds different))\b/),
@@ -189,9 +230,9 @@ register(["C2-IG-007"], firstWeek, "The student elicited a week of tooth symptom
 register(["C2-IG-008"], turns => first(turns, (q, t) =>
   (chills.test(q) && confirmed(t.answer, chills)) || (weak.test(q) && confirmed(t.answer, weak))),
   "The student asked about and elicited chills, weakness or fatigue.");
-register(["C2-CF-002"], finding(/\b(?:fevers?|feverish|high temperature)\b/, /\b(?:fever(?:ish)?|high temperature)\b/, /\b(?:fevers?|feverish|high temperature)\b/),
+register(["C2-CF-002"], finding(/\b(?:fevers?|feverish|high temperature)\b/, /\b(?:fever(?:ish)?|high temperature|(?:feel|felt|feeling) (?:very |really )?hot(?! (?:outside|in|after|when)))\b/, /\b(?:fevers?|feverish|high temperature)\b/),
   "The student elicited fever or feeling feverish.");
-register(["C2-CF-003"], finding(/\b(?:swelling|swollen|puff\w*)\b/,
+register(["C2-CF-003"], finding(/\b(?:swelling|swollen|puff\w*|(?:what\x27s|what is) (?:happening|going on) (?:to|with) (?:your |the )?(?:cheek|face))\b/,
   /\b(?:(?:cheek|face|facial).{0,25}(?:swell\w*|swollen|puff\w*)|(?:swelling|swollen|puff\w*).{0,25}(?:face|cheek))\b/, /\b(?:face|facial|cheek)\b/),
   "The student elicited facial swelling.");
 register(["C2-CF-006"], systemic, "The student elicited chills and weakness or fatigue.");
@@ -200,6 +241,7 @@ register(["C3-IG-003"], turns => painQuestion(turns, "cold"), "The student asked
 register(["C3-IG-005"], turns => painQuestion(turns, "bite"), "The student asked about biting, chewing or pressure on the tooth.");
 register(["C4-CF-003"], turns => currentPain(turns, false), "The student elicited that the pain is currently constant.");
 register(["C4-IG-008"], turns => currentPain(turns, true), "The student elicited both constant current pain and a rating of seven out of ten.");
+register(["C3-CF-002"], oralAbscess, "The inquiry and the oral findings established a local abscess.");
 register(["C3-IG-007"], intolerance, "The student elicited both ulcer history and intolerance to an NSAID.");
 register(["C3-IG-008"], radiation, "The student elicited pain radiating to the right ear.");
 register(["C3-IG-009"], turns => negativeScreen(turns, airwayTopics),
@@ -211,6 +253,10 @@ register(["C4-PC-005"], access, "The student assessed access to dental follow-up
 register(["C2-IG-006", "C3-IG-006", "C4-IG-006"], homeMedication, "The student asked about medication use before the visit.");
 
 export function historyEvidence(id: string, messages: Message[]) {
+  if (id === "C4-IG-011") {
+    const evidence = accessAndPreference(turnsOf(messages));
+    if (evidence) return { evidence, rationale: "The learner elicited both an access barrier and the preference to preserve the tooth." };
+  }
   if (id.startsWith("C5-")) return caseFiveHistory(id, messages);
   const rule = rules.get(id);
   if (rule) return { rationale: rule.rationale, evidence: rule.select(turnsOf(messages)) ?? [] };

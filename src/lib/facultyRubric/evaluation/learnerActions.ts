@@ -1,3 +1,4 @@
+import { unretracted } from "./clinicalStatements";
 import { medicationAllergyExchange } from "./criterionEvidence";
 import type { FacultyRubricCriterion } from "../types";
 import type { FacultyCriterionEvaluation, FacultyEvaluationMessage } from "./types";
@@ -11,7 +12,7 @@ const negative = /\b(?:no|not|never|without|against|avoid(?:ing)?|stop(?:ping)?|
 const plan = /\b(?:we (?:need(?: to)?|should|will|can)|we'll|you (?:need(?: to)?|should)|i (?:recommend|advise|will|want to)|i'd like to|let's|please|i'll|(?:the|our|my) plan is to)\b/i;
 const diagnosis = /\b(?:you (?:have|likely have)|i (?:think|suspect|believe|diagnose)|this (?:is|suggests|looks like|sounds like)|(?:suggest|suggests|indicate|indicates|consistent with|diagnosis is|diagnosis of))\b/i;
 const conflictingAdvice = /\b(?:take|use|give|prescribe|start|recommend)\s+(?:some |an? |more )?(?:ibuprofen|advil|motrin|nsaids?|naproxen|aleve|ketorolac|toradol|diclofenac|celecoxib|celebrex)\b/i;
-const avoidDrug = /\b(?:avoid|do not (?:take|use|give|recommend)|don't (?:take|use|give|recommend)|should not (?:take|use)|shouldn't (?:take|use)|stop taking|recommend against)\s+(?:any |taking |using |giving )?(?:ibuprofen|advil|motrin|nsaids?|naproxen|aleve|ketorolac|toradol|diclofenac|celecoxib|celebrex)\b/i;
+const avoidDrug = /\b(?:avoid|stay away from|do not (?:take|use|give|recommend)|don't (?:take|use|give|recommend)|should not (?:take|use)|shouldn't (?:take|use)|stop taking|recommend against)\s+(?:any |taking |using |giving )?(?:ibuprofen|advil|motrin|nsaids?|naproxen|aleve|ketorolac|toradol|diclofenac|celecoxib|celebrex)\b/i;
 
 function normalize(text: string) {
   return text.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
@@ -49,9 +50,10 @@ function identifies(target: RegExp): Action {
 }
 
 const promptDentalCare: Action = s =>
-  /\b(?:urgent(?:ly)?|prompt(?:ly)?|today|soon|immediately|within (?:24|48|72) hours)\b/i.test(s)
+  !/\b(?:cancel|miss|delay|postpone|skip|defer|whether|might|wait until|previous)\b/i.test(s) &&
+  /\b(?:urgent(?:ly)?|prompt(?:ly)?|today|tomorrow|soon|immediately|within (?:24|48|72) hours)\b/i.test(s)
   && /\b(?:dentist|dental|clinic)\b/i.test(s)
-  && /\b(?:arrange|refer|schedule|find|see|visit|go to|follow[- ]?up)\b/i.test(s);
+  && /\b(?:arrange|refer|schedule|find|see|visit|go to|appointment|follow[- ]?up)\b/i.test(s);
 const affordableCare = direct(s => plan.test(s) && promptDentalCare(s)
   && /\b(?:sliding[- ]scale|low[- ]cost|free|reduced[- ]fee|affordable)\b/i.test(s));
 const safetyNet: Action = s =>
@@ -105,7 +107,7 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
       // Restrict automatic recognition to a direct symptom question to
       // this patient. Leave hypothetical, medication and third-party
       // questions to semantic review.
-      return /^(?:any|have you (?:had|noticed|experienced|been|felt)|do you (?:have|feel)|did you (?:have|notice|experience)|are you (?:having|feeling|running))\b/i.test(s)
+      return /^(?:any|have you (?:had|noticed|experienced|been|felt)|do you (?:have|feel)|did you (?:have|notice|experience)|are you (?:having|feeling|running|feverish|febrile))\b/i.test(s)
         && /\b(?:fevers?|feverish|febrile)\b/i.test(s)
         && !/\b(?:if|would|return|come back|seek|check|measure|for (?:a )?fever|could cause|medicin\w*|medication\w*|reducers?|your (?:child|son|daughter|family|partner|spouse)|anyone|someone|ever|history of|thermometers?|treat(?:ed|ing)?|allerg(?:y|ies)|reaction|contact|exposure|suppressants?)\b/i.test(s);
     }
@@ -113,6 +115,11 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
       return inquiry.test(s) && biting.test(s) && pain.test(s) && !/\b(?:stop|avoid|medicine|medication|relieve|improve|help|decrease)\b/i.test(s);
     }
     if (!check || s.includes("?")) return false;
+    // Keep the reason for a referral distinct from a negative order. A
+    // cost reassurance can follow an affirmative plan for an urgent visit.
+    if (criterion.name === "recommended-prompt-dental-follow-up" || criterion.name.startsWith("planned-around-")) {
+      s = s.replace(/[, ]+so (?:that )?you (?:won't|don't|will not|do not) (?:have to pay|need (?:money|insurance|coverage))\b.*$/i, "");
+    }
     if (/\b(?:you said|your doctor said|in the past|previously|last time|example|hypothetically|pretend|imagine|quoted)\b/i.test(s) || /^(?:do|does|did|would|could|can|is|are|should|what|how|when|why|have|has|will|may|might)\b/i.test(s)) return false;
     return check(s);
   });
@@ -129,7 +136,7 @@ export function directDiagnosis(criterion: FacultyRubricCriterion, students: Fac
     /\b(?:ruled (?:it|that) out|retract (?:that|it)|i was (?:wrong|mistaken)|i take that back)\b/i.test(text) ||
     /\b(?:ludwigs?|diagnosis)\b/i.test(text) &&
       /\b(?:no|not|never|unlikely|rule[ds]? out|ruled out|mistaken|wrong|retract|instead|changed|revise|\w+n't)\b/i.test(text))) return;
-  const diagnosis = /^(?:i(?:'m| am) concerned about|i (?:suspect|think you have|believe you have)|you have|this (?:is|looks like|is consistent with)|(?:my|the) (?:working )?diagnosis is) ludwig(?:'s|s)? angina[.!]?$/i;
+  const diagnosis = /^(?:i(?:'m| am) (?:concerned|worried) about|(?:my (?:main |primary |biggest )?concern|what (?:worries|concerns) me(?: most)?)(?: right now| here)? is|i (?:suspect|think you have|believe you have)|you have|this (?:is|looks like|is consistent with)|(?:my|the) (?:working )?diagnosis is) ludwig(?:'s|s)? angina[.!]?$/i;
   return lines.find(({ text }) => diagnosis.test(text))?.message;
 }
 
@@ -144,6 +151,7 @@ export function recoverLearnerActions(
 ): FacultyCriterionEvaluation[] {
   const found = new Set(evaluations.map(item => item.criterionId));
   const students = messages.filter(m => m.role === "student");
+  const currentStatements = unretracted(messages);
   const extra: FacultyCriterionEvaluation[] = [];
   for (const criterion of candidates) {
     if (found.has(criterion.id) || criterion.expectedValue === false ||
@@ -162,7 +170,8 @@ export function recoverLearnerActions(
       });
       continue;
     }
-    const m = directDiagnosis(criterion, students) ?? students.find(item => statesAction(criterion, item.content));
+    const eligible = criterion.evaluationMode === "conversation-question" ? students : currentStatements;
+    const m = directDiagnosis(criterion, students) ?? eligible.find(item => statesAction(criterion, item.content));
     if (!m) continue;
     extra.push({
       caseId, criterionId: criterion.id, status: "met", confidence: 0.95,
