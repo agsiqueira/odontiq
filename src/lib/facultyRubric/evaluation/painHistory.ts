@@ -123,9 +123,21 @@ export function supportsPainHistory(
     case "elicited-spontaneous-nocturnal-pain":
       return pairs.some(pair => supports(pair, true)) && elicited(pairs, spontaneous, spontaneous);
     case "elicited-spontaneous-unprovoked-pain":
-      // This criterion explicitly accepts night pain as an alternative.
-      return elicited(pairs, spontaneous, spontaneous) ||
-        pairs.some(pair => supports(pair, true)) ||
-        elicited(pairs, sleepTopic, /\b(?:pain|hurts?|aches?)\b.{0,25}\b(?:at night|overnight|during the night)\b|\b(?:night|nighttime|nocturnal) pain\b/i);
+      return pairs.some(spontaneousOrNightPain);
   }
+}
+
+// Night pain is an accepted alternative in this item. Sleep difficulty
+// alone (for example, being unable to nap) does not establish night pain.
+export function spontaneousOrNightPain(pair: Exchange) {
+  const q = normalize(pair.question.content);
+  const a = normalize(pair.reply.content);
+  if (unrelated.test(q) || unrelated.test(a) || uncertain.test(a) ||
+      /\b(?:if|recommend|should you|come back|call us|would you like)\b/i.test(q)) return false;
+  if (elicited([pair], spontaneous, spontaneous)) return true;
+  if (spontaneous.test(q) && !denied.test(q) && !/\b(?:and|or)\b/i.test(q) &&
+      /^(?:does|did|is|has)\b/i.test(q) && /^(?:yes|it does|yeah)[.!]?$/i.test(a)) return true;
+  const night = /\b(?:at night|last night|overnight|every night|all night|during the night|nighttime|nocturnal|middle of the night)\b/i;
+  return (supports(pair, true) && (night.test(q) || night.test(a))) ||
+    elicited([pair], sleepTopic, /\b(?:pain|hurts?|aches?)\b.{0,25}\b(?:at night|overnight|during the night)\b|\b(?:night|nighttime|nocturnal) pain\b/i);
 }
