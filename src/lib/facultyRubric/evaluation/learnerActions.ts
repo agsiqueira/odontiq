@@ -105,7 +105,7 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
       return inquiry.test(s) && /\b(?:fevers?|feverish|febrile)\b/i.test(s)
         && !/\b(?:if|return|come back|seek|check your|measure your|for (?:a )?fever|could cause)\b/i.test(s);
     }
-    if (criterion.name === "asked-about-biting-pain") {
+    if (criterion.name === "asked-about-biting-pain" && criterion.id !== "C3-IG-005") {
       return inquiry.test(s) && biting.test(s) && pain.test(s) && !/\b(?:stop|avoid|medicine|medication|relieve|improve|help|decrease)\b/i.test(s);
     }
     if (!check || s.includes("?")) return false;

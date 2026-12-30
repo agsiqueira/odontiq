@@ -18,7 +18,7 @@ export type FacultyConversationExchange = {
   nearbyContext: FacultyEvaluationMessage[];
 };
 
-export const FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT = `You are the odontIQ faculty-rubric semantic evaluator.
+const instructions = `You are the odontIQ faculty-rubric semantic evaluator.
 
 Evaluate learner behavior only for the requested rubric criteria. Return strict JSON only. Every result must include all seven fields shown below, even when an array is empty. Use arrays of strings for all message IDs and excerpts. Never emit null or a quoted confidence number.
 
@@ -73,7 +73,9 @@ False-positive safeguards:
 Respond with one JSON object. Do not include commentary, Markdown or alternative answers.
 Use one status string per entry. Allowed values are "met", "not-met" and "uncertain".
 When nothing qualifies, return exactly {"results":[]}.
-For a finding, use this shape with genuine evidence IDs and concise values.
+For a finding, use this shape with genuine evidence IDs and concise values.`;
+
+export const FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT = instructions + `
 {
   "results": [
     {
@@ -87,6 +89,25 @@ For a finding, use this shape with genuine evidence IDs and concise values.
     }
   ]
 }`;
+
+// Exact excerpts are supplied by buildSemanticEvidence from the original
+// message after checking the alias and speaker. Never ask for a second copy
+// of transcript text when the model only needs to select the evidence.
+export const COMPACT_GRADING_PROMPT = instructions + `
+Use only the IDs shown in transcript. The learnerEvidenceMessageIds array
+takes student IDs beginning with S. The contextualPatientMessageIds array
+takes patient IDs beginning with P. Select only the specific messages that
+demonstrate the behavior. Use [] for evidenceExcerpts. The server will
+retrieve the exact text from those messages. Limit the rationale to one
+short sentence. Never list the entire conversation or copy the prompt.
+{"results":[{"criterionId":"requested criterion ID","status":"met","confidence":0.95,"learnerEvidenceMessageIds":["S1"],"contextualPatientMessageIds":[],"evidenceExcerpts":[],"rationale":"brief reason"}]}`;
+
+// Avoid repeating a long transcript in the three overlapping views of
+// the standard prompt. Use the same compact format for every correction.
+export function needsCompactTranscript(input: FacultyEvaluationInput) {
+  return input.messages.length >= 16 ||
+    input.messages.reduce((n, m) => n + m.content.length + m.id.length, 0) > 4096;
+}
 
 export function buildFacultySemanticEvaluationUserPrompt({
   caseId,
@@ -149,13 +170,16 @@ export function buildFacultyRetryPrompt(
   const originalIds = new Set(input.messages.map(m => m.id));
   const references = new Map<string, string>();
   const seen = new Set<string>();
+  const counts = { student: 0, patient: 0 };
   const transcript = input.messages
     .filter(m => m.role === "student" || m.role === "patient")
-    .map(({ id, role, content }, index) => {
+    .map(({ id, role, content }) => {
       if (seen.has(id)) throw new Error("Ambiguous grading retry reference");
       seen.add(id);
-      let alias = "m" + index;
-      while (originalIds.has(alias) && alias !== id) alias = "_" + alias;
+      const speaker = role === "student" ? "student" : "patient";
+      const prefix = speaker === "student" ? "S" : "P";
+      let alias = prefix + ++counts[speaker];
+      while (originalIds.has(alias)) alias = prefix + ++counts[speaker];
       references.set(alias, id);
       return { id: alias, role, content };
     });
@@ -170,7 +194,7 @@ export function buildFacultyRetryPrompt(
       .filter(e => e.type !== "student_message_sent" && e.type !== "patient_response_generated")
       .map(serializeEvent),
     outputContract:
-      'Return one complete JSON object with a results array. Use only the short message IDs shown here, in the correct speaker fields. Cite the fewest messages sufficient to support each finding. Use one short exact excerpt and one brief rationale without IDs. Omit absent items. If none qualify, return {"results":[]}.',
+      'Return one complete JSON object with a results array. Use only the short message IDs shown here, in the correct speaker fields. Cite the fewest messages sufficient to support each finding. Leave evidenceExcerpts empty and give a brief rationale without IDs. Omit absent items. If none qualify, return {"results":[]}.',
   });
 
   function original(alias: string) {

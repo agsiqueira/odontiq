@@ -107,7 +107,7 @@ const run = (generate, size = 4, transcript = history, caseId = "case-04") =>
     generateText: async request => {
       const prompt = JSON.parse(request.messages[0].content);
       assert.equal(prompt.caseId, caseId);
-      return { text: generate(prompt.requestedCriteria.map(c => c.id)) };
+      return { text: generate(prompt.requestedCriteria.map(c => c.id), prompt.transcript) };
     },
   });
 const evaluated = await run(ids => JSON.stringify({
@@ -128,16 +128,16 @@ const broken = normal[2];
 const halves = [broken.slice(0, 2), broken.slice(2)];
 const token = "semantic_batch_3_invalid_top_level_response";
 const observed = [];
-const simulate = generate => run(ids => {
+const simulate = generate => run((ids, wire) => {
   observed.push(ids);
-  return generate(ids, observed.length);
+  return generate(ids, observed.length, wire);
 }, 4, fixture, "case-05");
-const finding = ids => JSON.stringify({
-  results: ids.map(id => ({ ...claim(id, [0], fixture), status: "uncertain" })),
+const finding = (ids, wire = fixture) => JSON.stringify({
+  results: ids.map(id => ({ ...claim(id, [0], wire), status: "uncertain" })),
 });
 for (const bad of ["", "[]", '{"results":{}}', '{"results":[', '{"results":[{}]}']) {
   observed.length = 0;
-  const result = await simulate((ids, n) => n === 3 || n === 4 ? bad : finding(ids));
+  const result = await simulate((ids, n, wire) => n === 3 || n === 4 ? bad : finding(ids, wire));
   assert.deepEqual(observed, [...normal.slice(0, 3), broken, ...halves, ...normal.slice(3)]);
   assert.deepEqual(result.semanticEvaluations.map(e => e.criterionId), normal.flat());
 }

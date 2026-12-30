@@ -133,3 +133,48 @@ assert.deepEqual(restored.learnerEvidenceMessageIds, ["m1"]);
 assert.deepEqual(restored.contextualPatientMessageIds, ["m0"]);
 assert.throws(() => buildFacultyRetryPrompt({ ...input, messages: [eligible[0], eligible[0]] }, []), /Ambiguous/);
 console.log("Compact retries, split recovery, evidence restoration, invalid references and unchanged first requests passed.");
+
+// A full-length first attempt uses one transcript. Test the exact failure
+// sequence from staging, including a correction with a wrong speaker.
+const long = {
+  ...input,
+  messages: [...messages, ...Array.from({ length: 26 }, (_, i) => ({
+    id: "original-private-" + i, role: i % 2 ? "patient" : "student", content: "Exchange text " + i + ".",
+  }))],
+};
+const collision = buildFacultyRetryPrompt({
+  ...input, messages: [{ ...eligible[0], id: "P1" }, { ...eligible[1], id: "S1" }],
+}, []);
+assert.deepEqual(collision.transcript.map(m => m.id), ["S2", "P2"]);
+for (const wrong of [false, true]) {
+  const requests = [];
+  const result = await evaluateSemanticFacultyCriteria({
+    input: long,
+    generateText: async request => {
+      const wire = request.messages[0].content;
+      const p = JSON.parse(wire);
+      const ids = p.requestedCriteria.map(c => c.id);
+      assert.equal(p.transcript.length, 30);
+      assert(!p.learnerMessages && !p.learnerPatientExchanges && !p.contextualPatientMessages);
+      assert(!wire.includes("original-private-") && !wire.includes("system-only") && !wire.includes("mentor-only"));
+      assert.deepEqual(p.encounterEvents, [exam]);
+      for (const [i, m] of p.transcript.entries()) {
+        assert.equal(m.id, (i % 2 ? "P" : "S") + (1 + Math.floor(i / 2)));
+        assert.equal(wire.split(m.content).length, 2);
+      }
+      if (!ids.includes(target)) return { text: empty };
+      requests.push(ids);
+      if (wrong && requests.length === 1) return { text: fail };
+      const item = { ...claim(...p.transcript), evidenceExcerpts: [] };
+      if (wrong && requests.length === 2) item.learnerEvidenceMessageIds = ["P1"];
+      if (wrong && requests.length === 3) {
+        assert(request.systemPrompt.includes("only S IDs for students"));
+        assert(ids.length < requests[0].length);
+      }
+      return { text: JSON.stringify({ results: [item] }) };
+    },
+  });
+  checkRecovered(result);
+  assert.equal(requests.length, wrong ? 3 : 1);
+}
+console.log("Long transcript references, invalid speaker correction and split recovery passed.");
