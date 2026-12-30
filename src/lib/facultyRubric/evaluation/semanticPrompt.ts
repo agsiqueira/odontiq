@@ -37,9 +37,9 @@ Core rules:
 - Discussion of an option must not automatically count as recommending it.
 - Handle negation carefully. Incorrect or unsafe recommendations must not receive credit.
 - Prefer "uncertain" when evidence is ambiguous.
-- Return "not-met" when the complete supplied encounter contains no supporting evidence.
+- Omit a criterion entirely if the encounter contains no supporting evidence.
 - Use "uncertain" only when supplied evidence is genuinely ambiguous, never for absent evidence.
-- Return findings for met or genuinely uncertain criteria. Explicit not-met findings are allowed but may be omitted.
+- Return findings for met or genuinely uncertain criteria. Never fill the array with absent items.
 - Do not assign weights, points, scores, grades, or feedback prose.
 
 Evaluation mode guidance:
@@ -63,6 +63,8 @@ False-positive safeguards:
 - A patient volunteering fever or systemic symptoms never satisfies "Asked About Fever" unless the learner directly asks or clearly follows up about fever, chills, feeling unwell, fatigue, weakness, body aches, nausea, vomiting, or systemic involvement.
 - Evidence for "Asked About Fever" must quote the targeted learner inquiry itself, not a generic opening or the patient's volunteered statement.
 - "Established Penicillin-Allergy Status" requires both a relevant learner inquiry and the patient's explicit response about penicillin status. A general medication-allergy question counts only when its response explicitly establishes penicillin status. Food or environmental allergy questions and unprompted patient disclosures do not count.
+- Cite the specific allergy inquiry and its immediate answer, never a medication list. For a combined history finding, cite learner questions and patient answers for every required component.
+- A diagnostic explanation alone does not explain antibiotics, duration of pain relief, or an anesthetic offer. Cite explicit learner advice or an offer for each. Referral for a root canal does not establish an anesthesia offer.
 - For Case 3 pain medication, acetaminophen or Tylenol must be affirmatively recommended to earn the positive criterion. Recognizing ulcers or NSAID intolerance alone is insufficient.
 - For recommendations, "met" describes the learner actually recommending the action, regardless of expectedValue. The scoring engine compares this observation with the expected action.
 - For the Case 3 unsafe NSAID criterion, identify only affirmative recommendations to take ibuprofen, Advil, Motrin, or another NSAID. Do not identify avoidance instructions, negated recommendations, or historical/intolerance discussion as unsafe recommendations.

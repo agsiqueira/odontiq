@@ -1,3 +1,4 @@
+import { medicationAllergyExchange } from "./criterionEvidence";
 import type { FacultyRubricCriterion } from "../types";
 import type { FacultyCriterionEvaluation, FacultyEvaluationMessage } from "./types";
 
@@ -111,21 +112,6 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
     if (/\b(?:you said|your doctor said|in the past|previously|last time|example|hypothetically|pretend|imagine|quoted)\b/i.test(s) || /^(?:do|does|did|would|could|can|is|are|should|what|how|when|why|have|has|will|may|might)\b/i.test(s)) return false;
     return check(s);
   });
-}
-
-// A general allergy inquiry can elicit medication history, but only the
-// immediately following patient reply can establish that specific finding.
-function medicationAllergyExchange(messages: FacultyEvaluationMessage[]) {
-  const index = messages.findIndex((question, i) => {
-    const answer = messages[i + 1];
-    if (question.role !== "student" || answer?.role !== "patient") return false;
-    const q = normalize(question.content);
-    if (!inquiry.test(q) || !/\b(?:allergies|allergic|allergy)\b/i.test(q) ||
-        /\b(?:food|foods|seasonal|environmental|pollen|if|history of reactions to food)\b/i.test(q)) return false;
-    return /\b(?:(?:medication|drug) allergies|allergic to (?:any )?(?:drugs|medications|medicines|penicillin)|penicillin (?:gives|causes|makes)|hives (?:from|with|after) (?:taking )?penicillin)\b/i.test(answer.content)
-      && !/\b(?:unsure|not sure|don't know|don't remember)\b/i.test(normalize(answer.content));
-  });
-  return index < 0 ? undefined : messages.slice(index, index + 2);
 }
 
 // Fill only missing positive evaluations. Never replace a model decision,
