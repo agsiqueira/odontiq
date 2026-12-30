@@ -115,6 +115,20 @@ check("C4-MP-003", ["I recommend an extraction.", "Really?", "I take that back."
 check("C5-MP-003", "I recommend discussing root canal treatment with the dentist.", false);
 check("C5-MP-003", "I recommend a consultation for root canal treatment.", false);
 check("C5-MP-003", "I recommend an extraction only if the pain comes back.", false);
+check("C2-IG-006", ["What have you tried for the pain?", "Tylenol."], true);
+check("C2-IG-006", ["What did you try for pain?", "A cold towel."], false);
+check("C2-MP-002", "Let's order a complete blood count and basic metabolic panel.", true);
+check("C2-MP-002", "We should check a CBC.", false);
+check("C2-MP-002", "I will review yesterday's CBC and BMP results.", false);
+check("C3-PC-002", "I can numb your tooth. The numbness will wear off.", true);
+check("C3-PC-002", "I can numb your tooth. Is the relief temporary?", false);
+check("C3-PC-002", "Draining the abscess is temporary.", false);
+check("C5-EX-006", "On examination, I see no swelling or purulence.", true);
+check("C5-EX-006", "I see swelling and pus.", false);
+check("C5-EX-006", "I see no swelling but there is pus.", false);
+check("C5-MP-005", "If you develop fever or trouble swallowing, return to the ER.", true);
+check("C5-MP-005", "If you develop a fever or trouble swallowing, take ibuprofen.", false);
+check("C5-MP-005", "If you develop swelling or shortness of breath, do not come back.", false);
 if (errors.length) {
   console.error(errors.map(([id, kind, input, role]) => [id,kind,role,String(input).slice(0,60)].join(" ")).join("\n"));
   throw Error(errors.length + " failing paraphrase assertions");
