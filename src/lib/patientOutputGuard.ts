@@ -78,6 +78,12 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
       && /\b(?:no|not|never|without|don't|didn't|isn't|hasn't|haven't|den(?:y|ied)|normal(?:ly)?|unchanged|fine|easily)\b/i.test(c));
     if (denied) return false;
   }
+  if (/^c1\.(?:tongue|noisy-breathing|swelling-progression)$/.test(fact.id)) {
+    const marker = fact.id === "c1.tongue" ? /\btongue\b/i
+      : fact.id === "c1.noisy-breathing" ? /\b(?:noise|noisy|stridor)\b/i : /\b(?:swelling|swollen)\b/i;
+    const clauses = response.split(/[.!?;]|\b(?:but|however|and I)\b/i).filter(s => marker.test(s));
+    if (clauses.some(c => /\b(?:no|not|never|without|don't|isn't|hasn't|haven't|normal|unchanged|unsure)\b/i.test(c))) return false;
+  }
   const positive: Record<string, RegExp> = {
     fever: /\bfever(?:ish|s)?\b/i,
     chills: /\b(?:chills?|shiver(?:ing|ed)?)\b/i,
@@ -99,6 +105,11 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
       && !new RegExp(`\\b(?:not|don't|do not)\\b[^.!?]{0,30}\\b(?:live|living|reside)\\b[^.!?]{0,25}${escaped}`, "i").test(response);
   }
   const rules: Readonly<Record<string, RegExp>> = {
+    "c1.tongue": /\btongue\b[^.!?]{0,32}\b(?:raised|elevated|higher|up(?:ward|wards)?)\b/i,
+    "c1.noisy-breathing": /\b(?:noisy breathing|stridor|breath\w*\b[^.!?]{0,40}\b(?:noise|noisy)|noise\b[^.!?]{0,30}\bbreath\w*)\b/i,
+    "c1.swelling-progression": /\b(?:swell\w*|swollen)\b[^.!?]{0,44}\b(?:worse|increas\w*|spread\w*|progress\w*|bigger)\b/i,
+    "c1.pain": /\bdull\b[^.!?]{0,30}\b(?:ache|toothache|pain)\b[^.!?]{0,50}\b(?:worse|worsened|progressed)\b/i,
+    "c2.thermal-history": /\b(?:at first|earlier|used to|initially)\b[^.!?]*\bcold\b[^!?]*\b(?:now|constant)\b[^!?]*\b(?:all the time|constant|nonstop|always)\b/i,
     "c1.dysphagia": /\b(?:hard|trouble|difficult\w*)\b[^.!?]{0,25}\bswallow\w*|\bswallow\w*\b[^.!?]{0,22}\b(?:hard|difficult)\b/i,
     "c1.liquids": /\b(?:can't|cannot|trouble|difficulty|hard)\b[^.!?]{0,30}\bswallow\w*\b[^.!?]{0,25}\b(?:liquids?|water|drinks?)\b/i,
     "c1.dyspnea": /\b(?:short of breath|shortness of breath|trouble breathing|hard to breathe|difficulty breathing|struggling to breathe)\b/i,

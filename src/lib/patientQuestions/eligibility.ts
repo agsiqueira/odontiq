@@ -3,7 +3,7 @@ import { type PatientDisclosureFact } from "../patientDisclosure";
 import { isPatientConversationClosure } from "../patientConversationClosure";
 import { expressesRequiredFact } from "../patientOutputGuard";
 import type { ConversationMessage } from "../conversationEngine";
-import { PATIENT_QUESTION_CATALOG } from "./catalog";
+import { getPatientQuestion, PATIENT_QUESTION_CATALOG } from "./catalog";
 import type { PatientQuestionClassification } from "./types";
 
 /** Semantic classification is necessary, never sufficient: enforce scope and sourced evidence.
@@ -31,6 +31,13 @@ export function constrainQuestionClassification(input: {
   // A substantive current-pain description must express an actual sourced attribute,
   // not a county, preference, general pain mention or the antibiotic question itself.
   if (result.caseId === "case-05") {
+    // Restored dialogue may predate the current question state. The literal
+    // patient request can only veto a repeat, never enable a new question.
+    const request = getPatientQuestion("c5-antibiotic-request");
+    if (request && input.conversation.some(m => m.role === "patient" && m.text.trim().endsWith(request.text))) {
+      result.detectedEvents.patientPainDescribed = false;
+      return result;
+    }
     const painFacts = input.facts.filter(f => /^c5\.(?:location|duration|constant|quality|severity|spontaneous|nocturnal|cold|lingering|chewing|biting)$/.test(f.id));
     const patientTexts = [...input.conversation.filter(m => m.role === "patient").map(m => m.text), input.patientResponse];
     const substantive = patientTexts.some(text => {

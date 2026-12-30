@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { patientImmediateResponse } from "../src/lib/patientImmediateResponse";
+import { patientImmediateResponse, planOnlyAcknowledgment } from "../src/lib/patientImmediateResponse";
 import { CASE_DATA, loadCase } from "../src/data/cases";
 import { buildPatientDisclosureState } from "../src/lib/patientDisclosure";
 import { requiredFactsForTurn } from "../src/lib/patientTurnFacts";
@@ -61,7 +61,98 @@ function checkFocusedResponses() {
   assert(turn("case-05", "Does it come on by itself or wake you up at night?").required.some(f => f.id === "c5.spontaneous"));
 }
 
+function checkConversationContext() {
+  function inspect(caseId: string, message: string, prior = "", answer = "") {
+    const caseData = loadCase(caseId)!;
+    const facts = caseData.supportingInfo.patientFacts ?? [];
+    const conversation = prior ? [
+      { role: "student" as const, text: prior, id: "s", timestamp: "" },
+      { role: "patient" as const, text: answer, id: "p", timestamp: "" },
+    ] : [];
+    const disclosureState = buildPatientDisclosureState({ caseData, latestStudentMessage: message, conversation });
+    const priorPatientDialogue = answer ? [answer] : [];
+    const direct = patientImmediateResponse({ caseId, message, disclosureState, priorPatientDialogue });
+    const requiredFacts = requiredFactsForTurn(disclosureState, message, facts);
+    const plan = planOnlyAcknowledgment({
+      intent: disclosureState.providerMessageIntent, hasGovernedAnswer: !!direct, requiredFacts,
+    });
+    const text = direct ?? plan ?? patientFactFallback(disclosureState, message, facts);
+    if (text) {
+      const verdict = validatePatientFinalResponse(text, {
+        latestStudentMessage: message, priorPatientDialogue, visibleFacts: facts, canonicalFacts: facts,
+        backgroundTurn: disclosureState.backgroundTurn, requiredFacts,
+      });
+      assert(verdict.valid, message + " → " + text + " (" + verdict.reason + ")");
+    }
+    return { text: text ?? "", direct, ids: requiredFacts.map(f => f.id), disclosureState };
+  }
+
+  for (const id of ["case-04", "case-05"]) {
+    const options = "A dentist can discuss a root canal or extraction.";
+    const offer = id === "case-04" ? "Let's find a sliding-scale clinic." : "We should find a free clinic.";
+    for (const reply of [
+      inspect(id, offer + " " + options + " What would you prefer?"),
+      inspect(id, "Which option would you choose?", options, "Okay."),
+      inspect(id, "Would you rather keep your tooth or have it pulled?"),
+    ]) {
+      assert.match(reply.direct ?? "", /save the tooth if possible/i);
+      assert.doesNotMatch(reply.text, /fee|free|pay|insurance|consent/i);
+      assert.equal(reply.disclosureState.backgroundTurn, undefined);
+    }
+    for (const question of ["Which clinic would you prefer?", "Can you afford to pay?", "What would you prefer for pain relief?"]) {
+      assert(!inspect(id, question, options, "Okay.").disclosureState.focusedRequest, question);
+    }
+    assert(!inspect(id, "What would you prefer?", offer, "Okay.").disclosureState.focusedRequest);
+    assert(!inspect(id, "Can you pay? " + options + " Which would you prefer?").disclosureState.focusedRequest);
+  }
+
+  for (const id of ["case-02", "case-03"]) {
+    for (const q of ["Did that help?", "Has it helped?", "Was the medicine effective?"]) {
+      const reply = inspect(id, q, "Have you taken anything for the pain?", "I tried something.");
+      assert.deepEqual(reply.ids, ["unspecified.pain_relief"]);
+      assert.match(reply.text, /not sure|don't remember/i);
+      assert.doesNotMatch(reply.text, /pepcid|tylenol|ibuprofen/i);
+      assert.equal(reply.disclosureState.allowedThisTurn.length, 0);
+      assert(!inspect(id, q, "Did you try sitting up?", "Yes.").ids.includes("unspecified.pain_relief"));
+    }
+  }
+  for (const id of ["case-01", "case-04", "case-05"]) {
+    const reply = inspect(id, "Did it work?", "What did you take for the toothache?", "Pain medicine.");
+    assert(!reply.disclosureState.focusedRequest, "Leave documented relief on the normal response path.");
+  }
+  assert.match(inspect("case-01", "How would you describe the pain?").text, /dull toothache/i);
+  assert.match(inspect("case-02", "How about when you drink something cold?").text, /at first.*cold.*now.*all the time/i);
+  assert.match(inspect("case-04", "Is it painful to bite or tap on the tooth?").text, /biting.*tapping.*sharp pain/i);
+  const afterCold = inspect("case-05", "How long does it last after that?", "Does cold water trigger it?", "Yes.");
+  assert.deepEqual(afterCold.ids, ["c5.lingering"]);
+  assert.doesNotMatch(afterCold.text, /days/i);
+  assert(!inspect("case-05", "How long does it last?", "What medicine did you take?", "Ibuprofen.").disclosureState.focusedRequest);
+  assert.deepEqual(inspect("case-05", "When did you last see a dentist?").ids, ["c5.dental-history"]);
+  assert.doesNotMatch(inspect("case-04", "Can you describe your pain?").text, /sleep|night/i);
+
+  const swelling = turn("case-01", "Where is the swelling, and has it been spreading?");
+  assert.match(swelling.fallback, /both sides.*jaw.*under my tongue.*worse quickly/i);
+  assert.doesNotMatch(swelling.fallback, /molar/);
+  assert(!swelling.check("It is on both sides under my jaw.").valid);
+  const breathing = turn("case-01", "Are you short of breath or noticing noisy breathing?");
+  assert(!breathing.check("I feel short of breath.").valid);
+  assert(!breathing.check("I feel short of breath. My breathing isn't noisy.").valid);
+  const tongue = turn("case-01", "Have you noticed a change in your voice or tongue position?");
+  assert(!tongue.check("My voice sounds muffled. My tongue feels larger.").valid);
+  assert(!tongue.check("My voice sounds muffled. My tongue isn't pushed up.").valid);
+  const drainage = turn("case-03", "Have you noticed any swelling or drainage?");
+  assert.match(drainage.fallback, /swollen.*not sure.*drainage/i);
+  assert(!drainage.check(drainage.fallback.replace("I'm not sure about any drainage.", "I have no drainage.")).valid);
+  assert(!inspect("case-03", "I recommend incision and drainage. Is that okay?").ids.includes("unspecified.drainage"));
+  assert.equal(inspect("case-03", "We will avoid ibuprofen because of your ulcers and arrange urgent follow-up with your dentist.").text, "Okay, thank you.");
+  assert(inspect("case-03", "Does ibuprofen upset your stomach?").ids.includes("c3.ibuprofen"));
+  const invitation = "What questions do you have?";
+  assert.match(inspect("case-02", invitation, "We need antibiotics.", "Okay. Will the antibiotic make the tooth better?").text, /antibiotic/i);
+  assert(!inspect("case-02", invitation).direct);
+}
+
 async function run() {
+  checkConversationContext();
   checkFocusedResponses();
   for (const c of CASE_DATA) {
     const id = c.metadata.id;

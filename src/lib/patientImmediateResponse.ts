@@ -1,4 +1,5 @@
 import { patientFactFallback } from "./patientFactFallback";
+import { getPatientQuestion } from "./patientQuestions/catalog";
 import { unknownAnswer } from "./patientClinicalRequests";
 import type { PatientDisclosureState } from "./patientDisclosure";
 import { case3ConsentResponse } from "./case3ConsentResponse";
@@ -50,6 +51,16 @@ export function patientImmediateResponse({
   priorPatientDialogue?: readonly string[];
 }): string | undefined {
   if (isPatientConversationClosure(message)) return "You're welcome.";
+  // Refer back to a question the patient actually asked, without generating
+  // or counting another scripted question. Leave mixed inquiries alone.
+  if (caseId === "case-02" && !disclosureState.backgroundTurn && !disclosureState.allowedThisTurn.length
+    && !disclosureState.unansweredTopics?.length && !message.slice(0, -1).includes("?")
+    && /(?:^|[.!]\s+)(?:what (?:other )?questions do you have|do you have any (?:other )?questions|any (?:other )?questions)[?.!]*$/i.test(message.trim())) {
+    const prior = getPatientQuestion("c2-antibiotic-effect-question");
+    if (prior && priorPatientDialogue.at(-1)?.trim().endsWith(prior.text)) {
+      return "I was wondering how the antibiotic would help my tooth.";
+    }
+  }
   if (disclosureState.focusedRequest) {
     return patientFactFallback(disclosureState, message, disclosureState.allowedThisTurn);
   }
