@@ -9,7 +9,8 @@ const question = /^(?:do|does|did|would|could|can|is|are|should|what|how|when|wh
 const reported = /\b(?:you said|i was told|you were told|you mentioned|your (?:doctor|dentist) said|previously|last time|history of|in the past|suppose|imagine|pretend|for example|hypothetically)\b/;
 const negative = /\b(?:no|not|never|without|against|avoid\w*|stop\w*|decline\w*|refus\w*|cancel\w*|postpone\w*|delay\w*|skip|rule[ds]? out|ruled out|unlikely|unnecessary|instead of|\w+n't|cannot)\b/;
 const hypothetical = /\b(?:if|unless|whether|might|maybe|possibly|consider\w*|may need|could|would|possible|unsure|uncertain|suspected|versus|vs|risk of|look for|check for|test for)\b/;
-const affirmative = (s: string) => !negative.test(s) && !hypothetical.test(s);
+const affirmative = (s: string) => !negative.test(s) &&
+  !hypothetical.test(s.replace(/\bas (?:soon|quickly) as possible\b/g, ""));
 const plan = /\b(?:we (?:need(?: to)?|should|will|must|can|are going to)|we'll|you (?:need(?: to)?|should|must)|i (?:recommend|advise|will|want to|plan to|am going to)|i'm going to|i'm (?:calling|paging|consulting|requesting)|we're (?:calling|paging|consulting|requesting)|i'd like to|let's|i'll|(?:the|our|my) plan is to)\b/;
 const order = /^(?:please )?(?:start|sit|arrange|request|monitor|maintain|keep|consult|contact|page|call|get|give|administer|provide|recommend|refer|place)\b/;
 const conclusion = /\b(?:you (?:have|likely have)|i (?:think|suspect|believe|diagnose|see|find)|(?:this|it) (?:is|suggests|looks like|sounds like)|(?:suggests?|indicates?|consistent with|diagnosis (?:is|of)|shows?|reveals?|demonstrates?|there is|we have))\b/;
@@ -38,8 +39,15 @@ const monitoring = /\b(?:monitor\w*|observ\w*|watch\w*)\b/;
 const airway = /\b(?:(?:(?:monitor|maintain|protect|watch)(?:ing)?|(?:secur|observ|manag)(?:e|ing)) (?:your |the |their )?(?:airway|breathing)|airway (?:monitoring|protection|management)|keep (?:the |your )?airway (?:open|patent|secure))\b/;
 const consult = /\b(?:call(?:ing)?|page|paging|consult(?:ing)?|involv\w*|bring in|contact\w*|alert\w*|request\w*|get(?:ting)?)\b/;
 function referral(s: string, specialist: RegExp) {
-  return proposes(s, specialist) && (consult.test(s.slice(0, s.search(specialist))) ||
-    /\b(?:consult(?:ation)?|referral|team (?:now|immediately))\b/.test(s.slice(s.search(specialist))));
+  if (!proposes(s, specialist)) return false;
+  const at = s.search(specialist);
+  const before = s.slice(0, at);
+  const after = s.slice(at);
+  // "Call the pharmacy about anesthesia" requests no specialist.
+  if (/\b(?:pharmacy|pharmacist|insurance|billing|refill|medication|prescription|coverage)\b/.test(s)) return false;
+  if (/\b(?:consult(?:ation)?|referral|team (?:now|immediately))\b/.test(after)) return true;
+  const verb = before.search(consult);
+  return verb >= 0 && !/\b(?:about|regarding|to|for|whether|because)\b/.test(before.slice(verb));
 }
 
 const source = /\b(?:odontogenic|dental|periapical|dentoalveolar|tooth|molar|teeth)\b/;
