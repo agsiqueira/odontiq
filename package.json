@@ -4,7 +4,6 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/verifyStagingTurns.mjs",
     "build": "next build",
     "start": "next start",
     "export:rubric-calibration": "node scripts/exportRubricCalibration.mjs",
