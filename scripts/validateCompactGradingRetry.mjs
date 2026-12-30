@@ -247,3 +247,59 @@ for (const invalid of [
   { ...entry, confidence: null }, { ...entry, status: "bad" }, entry,
 ]) assert(list([entry, invalid]).issues.length > 0);
 console.log("Array and wrapped results agree. Invalid or duplicate entries still fail validation.");
+
+// Model uncertainty is meaningful for partial learner evidence. Keep it for
+// review, while testing direct questions and unsupported references separately.
+const { facultyRubrics } = load("../src/lib/facultyRubric/caseRubrics.ts");
+const { finalizeMissingSupportedCriteria } = load(root + "finalization.ts");
+async function checkUncertainty(id, text, expected, citations = ["S1"], status = "uncertain") {
+  const rubric = facultyRubrics.find(r => r.criteria.some(c => c.id === id));
+  const criterion = rubric.criteria.find(c => c.id === id);
+  const conversation = Array.from({ length: 16 }, (_, i) => ({
+    id: "turn-" + i, role: i % 2 ? "patient" : "student",
+    content: i === 0 ? text : i === 1 ? "I have a fever." : i % 2 ? "No." : "Anything else?",
+  }));
+  let requested = 0;
+  const result = await evaluateSemanticFacultyCriteria({
+    input: { caseId: rubric.caseId, events: [], messages: conversation, coveredChecklistItems: [] },
+    generateText: async request => {
+      const prompt = JSON.parse(request.messages[0].content);
+      const match = prompt.requestedCriteria.find(c => c.title === criterion.title);
+      if (!match) return { text: empty };
+      requested++;
+      return { text: JSON.stringify({ results: [{
+        criterionId: match.id, status, citations, confidence: 0.7, rationale: "Evidence test.",
+      }] }) };
+    },
+  });
+  assert.equal(requested, 1);
+  const item = finalizeMissingSupportedCriteria({
+    caseId: rubric.caseId, evaluations: result.mergedEvaluations, evaluatedAt: new Date().toISOString(),
+  }).find(e => e.criterionId === id);
+  assert.equal(item.status, expected, id + " " + text);
+  if (expected === "met") {
+    assert.equal(item.evaluationMethod, "deterministic");
+    assert.deepEqual(item.evidence.map(e => e.messageId), ["turn-0"]);
+  } else if (expected === "not-met" && status === "uncertain") assert.deepEqual(item.evidence, []);
+}
+for (const q of ["Have you had fevers recently?", "Any swelling or fever?", "Have you felt feverish?"]) {
+  await checkUncertainty("C4-IG-001", q, "met");
+}
+await checkUncertainty("C4-IG-001", "Have you noticed fever or chills?", "met", ["S2"]);
+await checkUncertainty("C4-IG-001", "How can I help?", "not-met", ["P1"]);
+await checkUncertainty("C4-IG-001", "Return if you get a fever. Any questions?", "not-met");
+await checkUncertainty("C4-IG-001", "Does your child have fever?", "uncertain");
+await checkUncertainty("C4-IG-001", "Any medications for fever?", "uncertain");
+await checkUncertainty("C4-IG-001", "Any fever?", "not-met", ["S1"], "not-met");
+for (const [id, unrelated, partial] of [
+  ["C2-EX-005", "We should do blood tests.", "Your white blood cell count looks high."],
+  ["C2-EX-006", "We should order a lactate test.", "The lactate is normal."],
+  ["C2-MP-002", "I recommend blood tests.", "I recommend a CBC."],
+  ["C1-MP-005", "We should call anesthesia.", "We might need a CT."],
+  ["C3-EX-005", "You may have an infection.", "The cold test was inconclusive."],
+]) {
+  await checkUncertainty(id, unrelated, "not-met");
+  await checkUncertainty(id, partial, "uncertain");
+}
+await checkUncertainty("C4-PC-001", "I'd like to help.", "not-met", []);
+console.log("Uncertainty checks passed for direct questions, unsupported references and partial evidence.");

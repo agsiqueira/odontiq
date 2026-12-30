@@ -32,6 +32,7 @@ import type {
 import { normalizeFacultyEvaluationInput } from "./evidence";
 import { validateFacultyCriterionEvaluation } from "./validation";
 import {
+  assessUncertainEvidence,
   validateExplicitLearnerEvidence,
   validateTargetedSemanticEvidence,
 } from "./semanticEvidenceRules";
@@ -226,6 +227,19 @@ export async function evaluateSemanticFacultyCriteria({
           criterionId: aiResult.criterionId,
         });
         continue;
+      }
+
+      if (compactFirst && aiResult.status === "uncertain") {
+        const assessment = assessUncertainEvidence(criterion, aiResult, normalizedInput.messages);
+        if (assessment === "unsupported") {
+          rejected.push({
+            code: "unsupported-targeted-evidence",
+            message: "No related student contribution supported this uncertainty flag.",
+            caseId: rubric.caseId,
+            criterionId: criterion.id,
+          });
+        }
+        if (assessment !== "review") continue;
       }
 
       const targetedEvidence = validateTargetedSemanticEvidence({

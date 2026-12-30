@@ -356,3 +356,53 @@ export function validateSemanticEvidenceRuleRegistry(
   }
   return { valid: errors.length === 0, errors };
 }
+
+// An uncertainty flag needs an identifiable, relevant learner action. Partial
+// evidence can still merit review, e.g. one of two requested laboratory tests.
+// These topic checks never award a point or infer a finding from a patient.
+export function assessUncertainEvidence(
+  criterion: FacultyRubricCriterion,
+  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds">,
+  messages: FacultyEvaluationMessage[],
+) {
+  if (criterion.expectedValue === false || criterion.expectation !== "required") return "review";
+  const students = messages.filter(m => m.role === "student");
+  if (criterion.name === "asked-about-fever" && criterion.evaluationMode === "conversation-question" &&
+      students.some(m => statesAction(criterion, m.content))) {
+    // The question itself establishes this behavior. Let the existing action
+    // rule cite the question, even if the model pointed at the wrong turn.
+    return "direct-inquiry";
+  }
+  const cited = students.filter(m => result.learnerEvidenceMessageIds.includes(m.id));
+  if (!cited.length) return "unsupported";
+  const mentions = (pattern: RegExp) => cited.some(m => pattern.test(m.content));
+  let related = true;
+  switch (criterion.name) {
+    case "asked-about-fever":
+      // Return precautions followed by "Any questions?" are not a
+      // symptom inquiry. Test only the clause containing the symptom.
+      related = cited.some(m => m.content.split(/(?<=[.!?;])\s+/).some(content =>
+        !/\b(?:if|should you develop|return|come back|seek|watch for)\b/i.test(content) &&
+        (hasTargetedSystemicInquiry(result, [{ ...m, content }]) ||
+          /\b(?:chills?|shivering|rigors?)\b/i.test(content))));
+      break;
+    case "recognized-wbc-neutrophilia":
+      related = mentions(/\b(?:wbc|white (?:blood )?(?:cells?|count)|leukocyt\w*|neutrophil\w*|14[.,]8|14,?800)\b/i);
+      break;
+    case "recommended-cbc-bmp":
+      related = mentions(/\b(?:cbc|bmp|(?:complete |full )?blood count|metabolic (?:panel|profile)|electrolytes?|chem[- ]?7)\b/i);
+      break;
+    case "recommended-ct-with-iv-contrast":
+      related = mentions(/\b(?:ct|cat scan|computed tomography|contrast)\b/i) ||
+        mentions(/\b(?:get|order|recommend|obtain|arrange|need|do)\b[^.!?]{0,45}\b(?:scan|imaging)\b/i);
+      break;
+    case "recognized-normal-lactate-bmp":
+      related = mentions(/\b(?:lactate|lactic acid|bmp|metabolic panel)\b/i) &&
+        mentions(/\b(?:normal|within|unremarkable|reassuring|elevated|high|low|abnormal|results?|levels? (?:are|is|of)|\d+(?:\.\d+)?)\b/i);
+      break;
+    case "recognized-cold-negative":
+      related = mentions(/\b(?:cold|ice|thermal|temperature|vitality|sensibility)\b/i);
+      break;
+  }
+  return related ? "review" : "unsupported";
+}
