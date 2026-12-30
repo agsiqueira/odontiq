@@ -1,3 +1,4 @@
+import { statementEvidence } from "./statementEvidence";
 import { historyEvidence } from "./historyEvidence";
 import { supportsSpecificCriterion } from "./criterionEvidence";
 import { statesAction } from "./learnerActions";
@@ -166,6 +167,10 @@ export function validateExplicitLearnerEvidence({
     Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
+  const statement = statementEvidence(criterion.id, messages);
+  if (statement) return statement.evidence.length && statement.evidence.every(m => result.learnerEvidenceMessageIds.includes(m.id))
+    ? ({ valid: true } as const)
+    : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
   const history = matchesHistory(criterion.id, messages, result);
   if (history !== undefined) return history
     ? ({ valid: true } as const)
@@ -294,6 +299,7 @@ function directlyReferencesCriterion(
 }
 
 const conceptStopWords = new Set([
+  "with", "from", "this", "that", "than", "both", "also", "including",
   "asked",
   "about",
   "elicited",

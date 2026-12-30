@@ -121,11 +121,57 @@ function hives(turns: Turn[]) {
     !/\b(?:amoxicillin|ampicillin|augmentin|aspirin|sulfa|ibuprofen|food|latex|pollen)\b/.test(a)));
 }
 
+const swelling = /\b(?:swelling|swollen|puffiness|puffy)\b/;
+function bilateral(turns: Turn[]) {
+  return first(turns, (q, t) => swelling.test(q) &&
+    !/\b(?:legs?|feet|foot|ankles?|hands?|eyes?|arms?)\b/.test(q) && clauses(t.answer).some(a =>
+    !denied.test(a) && !uncertain.test(a) && /\b(?:bilateral(?:ly)?|both sides|both the left and right)\b/.test(a) &&
+    /\b(?:submandibular|(?:under|below|beneath|underneath) (?:my |the )?(?:lower )?jaw)\b/.test(a)));
+}
+
+function dentalCourse(turns: Turn[]) {
+  const focus = turns.find(t => t.questions.some(q => tooth.test(q) && /\b(?:where|which|what (?:tooth|side)|location)\b/.test(q)) &&
+    confirmed(t.answer, /\b(?:left[- ](?:mandibular|lower)|(?:mandibular|lower)[- ]left) (?:back )?(?:tooth|molar)\b/));
+  if (!focus) return;
+  for (const [i, t] of turns.entries()) {
+    if (!confirmed(t.answer, /\b(?:worse|worsening|getting bigger|spreading|growing|increased)\b/)) continue;
+    const progression = /\b(?:how (?:fast|quickly)|spread\w*|worse\w*|chang\w*|grow\w*|progress\w*|bigger)\b/;
+    const direct = t.questions.some(q => swelling.test(q) && progression.test(q));
+    const prior = turns[i - 1];
+    const followup = prior?.questions.some(q => swelling.test(q)) && prior.reply && !uncertain.test(prior.answer) &&
+      t.questions.some(q => progression.test(q) && /\b(?:it|that|this)\b/.test(q)) && swelling.test(t.answer);
+    if (direct || followup) return cite(...turns.filter(v => v === focus || v === t || (!direct && v === prior)));
+  }
+}
+
+// Asking about breathing and swallowing is distinct from eliciting a negative
+// screen. An affirmative response can support the inquiry but never the denial.
+function airwayInquiry(turns: Turn[]) {
+  const parts = airwayTopics.slice(0, 2).map(topic => turns.find(t =>
+    t.questions.some(q => topic.test(q) && !/\b(?:if|return|watch for|seek)\b/.test(q)) &&
+    !uncertain.test(t.answer) && (topic.test(t.answer) || /^(?:yes|no|none)[.!]?$/.test(t.answer))));
+  if (parts.every(Boolean)) return cite(...turns.filter(t => parts.includes(t)));
+}
+
+function airwayNegatives(turns: Turn[]) {
+  const required = airwayTopics.slice(0, 2);
+  // When additional red flags are raised, do not ignore a contradictory
+  // response or turn an unanswered question into a denial.
+  for (const topic of [...airwayTopics.slice(2), /\bdrool\w*\b/]) {
+    if (turns.some(t => t.questions.some(q => topic.test(q)) || topic.test(t.answer))) required.push(topic);
+  }
+  return negativeScreen(turns, required);
+}
+
 const rules = new Map<string, Rule>();
 function register(ids: string[], select: Rule["select"], rationale: string) {
   for (const id of ids) rules.set(id, { select, rationale });
 }
 
+register(["C1-CF-002"], bilateral, "The student asked about swelling and elicited that both sides under the jaw were affected.");
+register(["C1-IG-010"], dentalCourse, "The student elicited the dental source and the progression of swelling.");
+register(["C2-IG-009"], airwayInquiry, "The student assessed breathing and swallowing and received a response about each.");
+register(["C2-CF-007"], airwayNegatives, "The student elicited negative breathing and swallowing findings and no reported airway red flags.");
 register(["C1-IG-007", "C1-CF-007"], positional, "The student elicited worse breathing when lying down.");
 register(["C1-IG-008", "C1-CF-006"], drool, "The student elicited drooling or difficulty handling secretions.");
 register(["C1-CF-001"], finding(breathing, breathProblem,

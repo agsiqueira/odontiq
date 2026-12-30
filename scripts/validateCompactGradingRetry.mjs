@@ -47,6 +47,7 @@ async function exercise(respond, batchSize = 4) {
   const result = await evaluateSemanticFacultyCriteria({
     input, batchSize,
     generateText: async request => {
+      assert.equal(request.temperature, 0);
       const wire = request.messages[0].content;
       const prompt = JSON.parse(wire);
       const ids = prompt.requestedCriteria.map(c => c.id);
@@ -67,7 +68,7 @@ async function exercise(respond, batchSize = 4) {
         assert.equal(prompt.contextualPatientMessages[0].id, eligible[1].id);
         assert.equal(prompt.learnerPatientExchanges.length, 2);
       }
-      return { text: respond(prompt, calls.length) };
+      return { text: respond(prompt, calls.length, request.systemPrompt) };
     },
   });
   assert.equal(JSON.stringify(input), snapshot);
@@ -82,6 +83,18 @@ for (const broken of [1, 2]) {
   assert.equal(calls.length, broken + 1);
   assert.equal(calls.filter(c => c.transcript).length, broken);
   if (broken === 2) assert(calls[2].requestedCriteria.length < calls[1].requestedCriteria.length);
+  checkRecovered(result);
+}
+// A malformed provider item must trigger a schema-specific correction
+// without copying generated field values or arbitrary keys into the prompt.
+for (const key of ["criterionId", "status", "rationale", "confidence", "learnerEvidenceMessageIds", "contextualPatientMessageIds", "evidenceExcerpts"]) {
+  const { result, calls } = await exercise((prompt, n, system) => {
+    if (n === 1) return JSON.stringify({ results: [{ ...claim(...eligible), [key]: null, untrusted: "private-marker" }] });
+    assert(system.includes("invalid or missing field was " + key + "."));
+    assert(!system.includes("private-marker") && !JSON.stringify(prompt).includes("private-marker"));
+    return JSON.stringify({ results: [claim(...prompt.transcript)] });
+  });
+  assert.equal(calls.length, 2);
   checkRecovered(result);
 }
 const network = await exercise((prompt, n) => {

@@ -119,6 +119,7 @@ export async function evaluateSemanticFacultyCriteria({
   let splitAvailable = true;
   for (const [batchIndex, batch] of chunkCriteria(candidateCriteria, batchSize).entries()) {
     let malformed = 0;
+    let correction = "";
     const request = async (criteria: FacultyRubricCriterion[], attempt: 1 | 2 | "left" | "right") => {
       // Transport failures keep the ordinary request. Only malformed
       // responses use the shorter prompt on correction or split attempts.
@@ -129,8 +130,8 @@ export async function evaluateSemanticFacultyCriteria({
           systemPrompt: !retry
             ? FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT
             : FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT +
-              '\n\nCORRECTION: The prior response could not be parsed. Return one complete JSON object with a results array. Use only the current criterion IDs, one short exact excerpt per finding and one sentence for each rationale. Omit not-met items. When no findings qualify, return {"results":[]}. No Markdown, commentary or trailing text.',
-          temperature: 0.1,
+              '\n\nCORRECTION: The prior response could not be parsed. Return one complete JSON object with a results array. Use only the current criterion IDs, one short exact excerpt per finding and one sentence for each rationale. Omit not-met items. When no findings qualify, return {"results":[]}. No Markdown, commentary or trailing text.' + correction,
+          temperature: 0,
           maxTokens: semanticMaxTokens,
           messages: [{
             role: "user",
@@ -151,11 +152,15 @@ export async function evaluateSemanticFacultyCriteria({
         issue.code === "invalid-ai-result-shape" || issue.code === "duplicate-ai-criterion-id");
       if (!parsed.success || brokenItem || (retry && parsed.issues.length)) {
         malformed++;
+        const field = parsed.success ? parsed.invalidField : undefined;
+        correction = field
+          ? " The invalid or missing field was " + field + ". Each item needs all seven fields. Use strings for criterionId, status and rationale, a number from 0 to 1 for confidence, and arrays of strings for learnerEvidenceMessageIds, contextualPatientMessageIds and evidenceExcerpts. Use [] for unused arrays and never null."
+          : brokenItem ? " Output each requested criterion at most once." : "";
         // Never log prompts, learner/patient text, provider bodies, or IDs
         // returned by the model. Keep only bounded diagnostic fields.
         console.warn("Faculty grading response rejected", JSON.stringify({
           caseId: rubric.caseId, batch: batchIndex + 1, attempt,
-          count: criteria.length, length: response.text.length,
+          count: criteria.length, length: response.text.length, field,
           reason: !parsed.success ? parsed.formatError : brokenItem ? "invalid-item" : "invalid-evidence",
         }));
         throw new Error('semantic_batch_' + (batchIndex + 1) + '_invalid_top_level_response');

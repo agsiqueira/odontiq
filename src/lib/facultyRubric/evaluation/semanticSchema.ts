@@ -16,6 +16,7 @@ export type AiFacultyCriterionEvaluation = {
 export type AiFacultyCriterionEvaluationParseResult =
   | {
       success: true;
+      invalidField?: InvalidField;
       results: AiFacultyCriterionEvaluation[];
       issues: FacultyCriterionEvaluationValidationIssue[];
     }
@@ -61,16 +62,19 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   const requestedIds = new Set(requestedCriterionIds);
   const resultIds = new Set<string>();
   const results: AiFacultyCriterionEvaluation[] = [];
+  let invalidField: InvalidField | undefined;
 
   for (const candidate of parsed.results) {
-    if (!isAiFacultyCriterionEvaluation(candidate)) {
+    const badField = invalidResultField(candidate);
+    if (badField) {
+      invalidField ??= badField;
       issues.push({
         code: "invalid-ai-result-shape",
         message: "A semantic faculty result was malformed and was ignored.",
       });
       continue;
     }
-    const result = candidate;
+    const result = candidate as AiFacultyCriterionEvaluation;
     if (!requestedIds.has(result.criterionId)) {
       issues.push({
         code: "unknown-ai-criterion-id",
@@ -158,6 +162,7 @@ export function parseAndValidateAiFacultyEvaluationResponse({
 
   return {
     success: true,
+    ...(invalidField ? { invalidField } : {}),
     results,
     issues,
   };
@@ -238,22 +243,18 @@ function isAiResponseShape(value: unknown): value is AiResponseShape {
   return true;
 }
 
-function isAiFacultyCriterionEvaluation(
-  value: unknown,
-): value is AiFacultyCriterionEvaluation {
-  return (
-    isRecord(value) &&
-    typeof value.criterionId === "string" &&
-    typeof value.status === "string" &&
-    typeof value.confidence === "number" &&
-    Array.isArray(value.learnerEvidenceMessageIds) &&
-    value.learnerEvidenceMessageIds.every((item) => typeof item === "string") &&
-    Array.isArray(value.contextualPatientMessageIds) &&
-    value.contextualPatientMessageIds.every((item) => typeof item === "string") &&
-    Array.isArray(value.evidenceExcerpts) &&
-    value.evidenceExcerpts.every((item) => typeof item === "string") &&
-    typeof value.rationale === "string"
-  );
+// Only a fixed schema key may reach the next correction prompt or logs.
+// Never pass through model output, arbitrary property names or transcript IDs.
+type InvalidField = keyof AiFacultyCriterionEvaluation | "item";
+function invalidResultField(value: unknown): InvalidField | undefined {
+  if (!isRecord(value)) return "item";
+  for (const key of ["criterionId", "status", "rationale"] as const) {
+    if (typeof value[key] !== "string") return key;
+  }
+  if (typeof value.confidence !== "number") return "confidence";
+  for (const key of ["learnerEvidenceMessageIds", "contextualPatientMessageIds", "evidenceExcerpts"] as const) {
+    if (!Array.isArray(value[key]) || !value[key].every(item => typeof item === "string")) return key;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
