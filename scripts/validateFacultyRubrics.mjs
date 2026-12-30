@@ -1344,7 +1344,9 @@ const mockSemanticGenerator = async (input) => {
   return {
     text: JSON.stringify({
       results: context.requestedCriteria.map((criterion) => {
-        const match = semanticEvidenceByCriterion[criterion.id];
+        const original = facultyRubrics.find(r => r.caseId === context.caseId)
+          .criteria.find(c => c.title === criterion.title);
+        const match = semanticEvidenceByCriterion[original.id];
 
         if (match) {
           return {

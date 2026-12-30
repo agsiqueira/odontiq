@@ -29,6 +29,8 @@ const input = {
 };
 const snapshot = JSON.stringify(input);
 const target = "C5-IG-003";
+const targetTitle = load("../src/lib/facultyRubric/caseRubrics.ts").facultyRubrics
+  .flatMap(r => r.criteria).find(c => c.id === target).title;
 const empty = '{"results":[]}';
 const fail = '{"results":[';
 const claim = (q, p) => ({
@@ -162,16 +164,20 @@ for (const wrong of [false, true]) {
         assert.equal(m.id, (i % 2 ? "P" : "S") + (1 + Math.floor(i / 2)));
         assert.equal(wire.split(m.content).length, 2);
       }
-      if (!ids.includes(target)) return { text: empty };
+      const alias = p.requestedCriteria.find(c => c.title === targetTitle)?.id;
+      if (!alias) return { text: empty };
+      assert.deepEqual(ids, ["A","B","C","D"].slice(0,ids.length));
       requests.push(ids);
       if (wrong && requests.length === 1) return { text: fail };
       const item = {
-        criterionId: target, status: "met", confidence: 0.98, citations: ["S1", "P1"],
+        criterionId: alias, status: "met", confidence: 0.98, citations: ["S1", "P1"],
         rationale: "The learner asked about cold sensitivity.",
       };
       if (wrong && requests.length === 2) item.citations = ["S999"];
       if (wrong && requests.length === 3) {
         assert(request.systemPrompt.includes("only S IDs for students"));
+        assert(request.systemPrompt.includes("Allowed citations: S1, P1, S2, P2"));
+        assert(!request.systemPrompt.includes("S999"));
         assert(ids.length < requests[0].length);
       }
       return { text: JSON.stringify({ results: [item] }) };
@@ -213,8 +219,9 @@ for (const [status, citations] of [["met", ["P1"]], ["met", []], ["not-met", ["S
     input: long,
     generateText: async request => {
       const prompt = JSON.parse(request.messages[0].content);
-      const results = prompt.requestedCriteria.some(c => c.id === target) ? [{
-        criterionId: target, status, confidence: 0.9, citations, rationale: "Unrelated evidence.",
+      const alias = prompt.requestedCriteria.find(c => c.title === targetTitle)?.id;
+      const results = alias ? [{
+        criterionId: alias, status, confidence: 0.9, citations, rationale: "Unrelated evidence.",
       }] : [];
       return { text: JSON.stringify({ results }) };
     },
@@ -228,3 +235,15 @@ for (const [status, citations] of [["met", ["P1"]], ["met", []], ["not-met", ["S
   }
 }
 console.log("Compact citations resolve to original speakers and reject invented evidence.");
+const entry = {criterionId: target, status:"met", confidence:0.95, citations:["S1"], rationale:"Direct learner question"};
+const list = (results, compact = true) => parse({
+  text: JSON.stringify(results), requestedCriterionIds: [target], messages: transcript, compact,
+});
+assert.equal(list([entry], false).success, false);
+assert.equal(list([]).success, false);
+assert.deepEqual(list([entry]), list({ results: [entry] }));
+for (const invalid of [
+  { ...entry, criterionId: "x" }, { ...entry, citations: ["S16"] },
+  { ...entry, confidence: null }, { ...entry, status: "bad" }, entry,
+]) assert(list([entry, invalid]).issues.length > 0);
+console.log("Array and wrapped results agree. Invalid or duplicate entries still fail validation.");

@@ -158,9 +158,9 @@ for (const [index, [onset, sleep, stimulus, response, followUp]] of versions.ent
       input: input(messages),
       generateText: async ({ messages: prompt }) => {
         const { requestedCriteria, transcript } = JSON.parse(prompt[0].content);
-        const requested = requestedCriteria.map(c => c.id);
+        const requested = requestedCriteria.map(c => rubric.criteria.find(item => item.title === c.title).id);
         const results = targets.filter(id => state !== "omitted" && requested.includes(id)).map(criterionId => ({
-          criterionId, status: state, confidence: 0.95, evidenceExcerpts: [],
+          criterionId: requestedCriteria[requested.indexOf(criterionId)].id, status: state, confidence: 0.95, evidenceExcerpts: [],
           learnerEvidenceMessageIds: (transcript ?? messages).filter(m => m.role === "student").map(m => m.id),
           contextualPatientMessageIds: (transcript ?? messages).filter(m => m.role === "patient").map(m => m.id),
           rationale: "Synthetic test proposal.",
