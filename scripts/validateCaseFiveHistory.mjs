@@ -157,11 +157,12 @@ for (const [index, [onset, sleep, stimulus, response, followUp]] of versions.ent
     const result = await evaluateSemanticFacultyCriteria({
       input: input(messages),
       generateText: async ({ messages: prompt }) => {
-        const requested = JSON.parse(prompt[0].content).requestedCriteria.map(c => c.id);
+        const { requestedCriteria, transcript } = JSON.parse(prompt[0].content);
+        const requested = requestedCriteria.map(c => c.id);
         const results = targets.filter(id => state !== "omitted" && requested.includes(id)).map(criterionId => ({
           criterionId, status: state, confidence: 0.95, evidenceExcerpts: [],
-          learnerEvidenceMessageIds: messages.filter(m => m.role === "student").map(m => m.id),
-          contextualPatientMessageIds: messages.filter(m => m.role === "patient").map(m => m.id),
+          learnerEvidenceMessageIds: (transcript ?? messages).filter(m => m.role === "student").map(m => m.id),
+          contextualPatientMessageIds: (transcript ?? messages).filter(m => m.role === "patient").map(m => m.id),
           rationale: "Synthetic test proposal.",
         }));
         return { text: JSON.stringify({ results }) };

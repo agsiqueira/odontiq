@@ -1,3 +1,4 @@
+import { currentPain, painQuestion } from "./painQuestions";
 import { caseFiveHistory } from "./caseFiveHistory";
 import {
   access, airwayTopics, allergy as medicationAllergy, cite, first, homeMedication, negativeScreen, turnsOf, uncertain,
@@ -195,6 +196,10 @@ register(["C2-CF-003"], finding(/\b(?:swelling|swollen|puff\w*)\b/,
   "The student elicited facial swelling.");
 register(["C2-CF-006"], systemic, "The student elicited chills and weakness or fatigue.");
 register(["C3-IG-002", "C4-IG-002"], medicationAllergy, "The student asked about penicillin or medication allergies.");
+register(["C3-IG-003"], turns => painQuestion(turns, "cold"), "The student asked how cold affects the tooth.");
+register(["C3-IG-005"], turns => painQuestion(turns, "bite"), "The student asked about biting, chewing or pressure on the tooth.");
+register(["C4-CF-003"], turns => currentPain(turns, false), "The student elicited that the pain is currently constant.");
+register(["C4-IG-008"], turns => currentPain(turns, true), "The student elicited both constant current pain and a rating of seven out of ten.");
 register(["C3-IG-007"], intolerance, "The student elicited both ulcer history and intolerance to an NSAID.");
 register(["C3-IG-008"], radiation, "The student elicited pain radiating to the right ear.");
 register(["C3-IG-009"], turns => negativeScreen(turns, airwayTopics),

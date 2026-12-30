@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "export:rubric-calibration": "node scripts/exportRubricCalibration.mjs",
-    "validate:grading": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateGradingEvidence.ts && node scripts/validateGradingRecovery.mjs && node scripts/validatePainHistory.mjs && node scripts/validateCaseFiveHistory.mjs && node scripts/validateHistoryEvidence.mjs && node scripts/validateGradingStability.mjs && node scripts/validateCompactGradingRetry.mjs",
+    "validate:grading": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateGradingEvidence.ts && node scripts/validateGradingRecovery.mjs && node scripts/validatePainHistory.mjs && node scripts/validateCaseFiveHistory.mjs && node scripts/validateHistoryEvidence.mjs && node scripts/validateGradingStability.mjs && node scripts/validateCompactGradingRetry.mjs && node scripts/validatePainQuestions.mjs",
     "validate:rubrics": "node scripts/validateFacultyRubrics.mjs",
     "validate:canonical-pdf": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateCanonicalFacultyPdf.ts",
     "validate:learner-report-pdf": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateLearnerReportPdf.ts",

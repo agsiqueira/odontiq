@@ -1337,6 +1337,9 @@ const semanticEvidenceByCriterion = {
 
 const mockSemanticGenerator = async (input) => {
   const context = JSON.parse(input.messages[0].content);
+  const visible = semanticMessages.filter(m => m.role === "student" || m.role === "patient");
+  const reference = id => context.transcript
+    ? context.transcript[visible.findIndex(m => m.id === id)].id : id;
 
   return {
     text: JSON.stringify({
@@ -1348,6 +1351,8 @@ const mockSemanticGenerator = async (input) => {
             criterionId: criterion.id,
             confidence: 0.92,
             ...match,
+            learnerEvidenceMessageIds: match.learnerEvidenceMessageIds.map(reference),
+            contextualPatientMessageIds: match.contextualPatientMessageIds.map(reference),
           };
         }
 
