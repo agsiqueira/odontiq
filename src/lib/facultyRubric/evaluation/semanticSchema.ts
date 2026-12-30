@@ -34,8 +34,10 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   text,
   requestedCriterionIds,
   messages,
+  compact = false,
 }: {
   text: string;
+  compact?: boolean;
   requestedCriterionIds: string[];
   messages: FacultyEvaluationMessage[];
 }): AiFacultyCriterionEvaluationParseResult {
@@ -64,7 +66,32 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   const results: AiFacultyCriterionEvaluation[] = [];
   let invalidField: InvalidField | undefined;
 
-  for (const candidate of parsed.results) {
+  const speakers = new Map(messages.map(m => [m.id, m.role]));
+  for (const item of parsed.results) {
+    let candidate = item;
+    if (compact && isRecord(item) && "citations" in item) {
+      // Never mix a second set of evidence fields into a compact claim.
+      // Resolve speakers from this exact request before restoring source IDs.
+      const ids = item.citations;
+      if (!Array.isArray(ids) || !ids.every(id => typeof id === "string") ||
+          "learnerEvidenceMessageIds" in item || "contextualPatientMessageIds" in item ||
+          "evidenceExcerpts" in item) {
+        invalidField ??= "citations";
+        issues.push({ code: "invalid-ai-result-shape", message: "Invalid compact citation array." });
+        continue;
+      }
+      if (ids.some(id => !["student", "patient"].includes(speakers.get(id) ?? ""))) {
+        issues.push({ code: "invalid-ai-message-id", message: "The cited message was not in this transcript." });
+        continue;
+      }
+      const bySpeaker = (role: string) => [...new Set(ids.filter(id => speakers.get(id) === role))];
+      candidate = {
+        criterionId: item.criterionId, status: item.status, confidence: item.confidence,
+        learnerEvidenceMessageIds: bySpeaker("student"),
+        contextualPatientMessageIds: bySpeaker("patient"),
+        evidenceExcerpts: [], rationale: item.rationale,
+      };
+    }
     const badField = invalidResultField(candidate);
     if (badField) {
       invalidField ??= badField;
@@ -245,7 +272,7 @@ function isAiResponseShape(value: unknown): value is AiResponseShape {
 
 // Only a fixed schema key may reach the next correction prompt or logs.
 // Never pass through model output, arbitrary property names or transcript IDs.
-type InvalidField = keyof AiFacultyCriterionEvaluation | "item";
+type InvalidField = keyof AiFacultyCriterionEvaluation | "item" | "citations";
 function invalidResultField(value: unknown): InvalidField | undefined {
   if (!isRecord(value)) return "item";
   for (const key of ["criterionId", "status", "rationale"] as const) {

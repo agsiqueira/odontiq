@@ -150,6 +150,7 @@ export async function evaluateSemanticFacultyCriteria({
         text: response.text,
         requestedCriterionIds: criteria.map(c => c.id),
         messages: compact?.transcript ?? normalizedInput.messages,
+        compact: Boolean(compact),
       });
       const brokenItem = parsed.issues.some(issue =>
         issue.code === "invalid-ai-result-shape" || issue.code === "duplicate-ai-criterion-id");
@@ -158,10 +159,10 @@ export async function evaluateSemanticFacultyCriteria({
         const field = parsed.success ? parsed.invalidField : undefined;
         const codes = [...new Set(parsed.issues.map(issue => issue.code))];
         correction = field
-          ? " The invalid or missing field was " + field + ". Each item needs all seven fields. Use strings for criterionId, status and rationale, a number from 0 to 1 for confidence, and arrays of strings for learnerEvidenceMessageIds, contextualPatientMessageIds and evidenceExcerpts. Use [] for unused arrays and never null."
+          ? " The invalid or missing field was " + field + ". Only supply criterionId, status, numeric confidence, citations (one array of transcript IDs), and rationale for supported findings."
           : brokenItem ? " Output each requested criterion at most once."
           : codes.includes("invalid-ai-message-id") ? " Use only S IDs for students and P IDs for patients from this transcript. Never invent IDs."
-          : codes.includes("invented-ai-evidence-excerpt") ? " Set evidenceExcerpts to [] for every item. Do not generate quotations."
+          : codes.includes("invented-ai-evidence-excerpt") ? " Provide citations only. Do not generate quotations."
           : codes.includes("unknown-ai-criterion-id") ? " Only return criterion IDs in requestedCriteria."
           : "";
         // Never log prompts, learner/patient text, provider bodies, or IDs
@@ -262,6 +263,13 @@ export async function evaluateSemanticFacultyCriteria({
         messages: normalizedInput.messages,
         evaluatedAt,
       });
+      // An explicit negative still blocks recovery of a positive action.
+      // Do not present unrelated model references as proof of an omission.
+      if (compactFirst && aiResult.status === "not-met" && criterion.expectedValue !== false &&
+          (!explicitLearnerEvidence.valid || (targetedEvidence.applicable && !targetedEvidence.valid))) {
+        evaluation.evidence = [];
+        evaluation.rationale = "The cited messages did not establish this criterion.";
+      }
       const validation = validateFacultyCriterionEvaluation(evaluation);
 
       if (!validation.valid) {

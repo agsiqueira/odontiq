@@ -135,7 +135,7 @@ assert.throws(() => buildFacultyRetryPrompt({ ...input, messages: [eligible[0], 
 console.log("Compact retries, split recovery, evidence restoration, invalid references and unchanged first requests passed.");
 
 // A full-length first attempt uses one transcript. Test the exact failure
-// sequence from staging, including a correction with a wrong speaker.
+// sequence from staging, including a correction with a nonexistent message.
 const long = {
   ...input,
   messages: [...messages, ...Array.from({ length: 26 }, (_, i) => ({
@@ -165,8 +165,11 @@ for (const wrong of [false, true]) {
       if (!ids.includes(target)) return { text: empty };
       requests.push(ids);
       if (wrong && requests.length === 1) return { text: fail };
-      const item = { ...claim(...p.transcript), evidenceExcerpts: [] };
-      if (wrong && requests.length === 2) item.learnerEvidenceMessageIds = ["P1"];
+      const item = {
+        criterionId: target, status: "met", confidence: 0.98, citations: ["S1", "P1"],
+        rationale: "The learner asked about cold sensitivity.",
+      };
+      if (wrong && requests.length === 2) item.citations = ["S999"];
       if (wrong && requests.length === 3) {
         assert(request.systemPrompt.includes("only S IDs for students"));
         assert(ids.length < requests[0].length);
@@ -178,3 +181,50 @@ for (const wrong of [false, true]) {
   assert.equal(requests.length, wrong ? 3 : 1);
 }
 console.log("Long transcript references, invalid speaker correction and split recovery passed.");
+
+const { parseAndValidateAiFacultyEvaluationResponse: parse } = load(root + "semanticSchema.ts");
+const { transcript } = buildFacultyRetryPrompt(long, []);
+function verifyItem(fields, compact = true) {
+  return parse({
+    compact, requestedCriterionIds: [target], messages: transcript,
+    text: JSON.stringify({ results: [{
+      criterionId: target, status: "met", confidence: 0.91, rationale: "Simulated",
+      citations: ["P1", "S2", "S1", "S1"], ...fields,
+    }] }),
+  });
+}
+const converted = verifyItem({});
+assert.equal(converted.issues.length, 0);
+assert.deepEqual(converted.results[0].learnerEvidenceMessageIds, ["S2", "S1"]);
+assert.deepEqual(converted.results[0].contextualPatientMessageIds, ["P1"]);
+assert.deepEqual(converted.results[0].evidenceExcerpts, []);
+assert.equal(verifyItem({}, false).results.length, 0);
+for (const fields of [
+  { citations: ["S1", "missing"] }, { citations: ["hidden-1"] }, { citations: ["student-original-1"] },
+  { citations: [1] }, { citations: null }, { citations: "S1" }, { confidence: "0.98" },
+  { learnerEvidenceMessageIds: ["S1"] }, { evidenceExcerpts: ["other"] }, { criterionId: "other" },
+]) {
+  const parsed = verifyItem(fields);
+  assert.equal(parsed.results.length, 0);
+  assert(parsed.issues.length > 0);
+}
+for (const [status, citations] of [["met", ["P1"]], ["met", []], ["not-met", ["S2"]]]) {
+  const result = await evaluateSemanticFacultyCriteria({
+    input: long,
+    generateText: async request => {
+      const prompt = JSON.parse(request.messages[0].content);
+      const results = prompt.requestedCriteria.some(c => c.id === target) ? [{
+        criterionId: target, status, confidence: 0.9, citations, rationale: "Unrelated evidence.",
+      }] : [];
+      return { text: JSON.stringify({ results }) };
+    },
+  });
+  const item = result.mergedEvaluations.find(e => e.criterionId === target);
+  if (status === "not-met") {
+    assert.equal(item.status, "not-met");
+    assert.deepEqual(item.evidence, []);
+  } else {
+    assert(!item || item.status !== "met");
+  }
+}
+console.log("Compact citations resolve to original speakers and reject invented evidence.");
