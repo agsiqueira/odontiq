@@ -1,3 +1,4 @@
+import { supportsPainHistory } from "./painHistory";
 import type { FacultyEvaluationMessage } from "./types";
 
 const inquiry = /^(?:do(?:es)?|can|is|are|did|what|how|any|have|would|has|could|which|tell me|where|when (?:did|do|was|were))\b/i;
@@ -98,6 +99,8 @@ export function supportsSpecificCriterion(
   learnerMessages: FacultyEvaluationMessage[],
   patientIds: string[],
 ): boolean | undefined {
+  const pain = supportsPainHistory(name, messages, learnerMessages, patientIds);
+  if (pain !== undefined) return pain;
   if (name === "asked-about-general-medication-allergies" ||
       name === "elicited-access-and-tooth-goal" || name === "elicited-access-smoking-and-goal") {
     const learners = new Set(learnerMessages.map(m => m.id));
