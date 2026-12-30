@@ -102,8 +102,12 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
   const check = Object.prototype.hasOwnProperty.call(actions, criterion.name) ? actions[criterion.name] : undefined;
   return normalize(text).split(/(?<=[.!?;])\s+/).some(s => {
     if (criterion.name === "asked-about-fever" && criterion.evaluationMode === "conversation-question") {
-      return inquiry.test(s) && /\b(?:fevers?|feverish|febrile)\b/i.test(s)
-        && !/\b(?:if|return|come back|seek|check your|measure your|for (?:a )?fever|could cause)\b/i.test(s);
+      // Restrict automatic recognition to a direct symptom question to
+      // this patient. Leave hypothetical, medication and third-party
+      // questions to semantic review.
+      return /^(?:any|have you (?:had|noticed|experienced|been|felt)|do you (?:have|feel)|did you (?:have|notice|experience)|are you (?:having|feeling|running))\b/i.test(s)
+        && /\b(?:fevers?|feverish|febrile)\b/i.test(s)
+        && !/\b(?:if|would|return|come back|seek|check|measure|for (?:a )?fever|could cause|medicin\w*|medication\w*|reducers?|your (?:child|son|daughter|family|partner|spouse)|anyone|someone|ever|history of|thermometers?|treat(?:ed|ing)?|allerg(?:y|ies)|reaction|contact|exposure|suppressants?)\b/i.test(s);
     }
     if (criterion.name === "asked-about-biting-pain" && criterion.id !== "C3-IG-005") {
       return inquiry.test(s) && biting.test(s) && pain.test(s) && !/\b(?:stop|avoid|medicine|medication|relieve|improve|help|decrease)\b/i.test(s);
