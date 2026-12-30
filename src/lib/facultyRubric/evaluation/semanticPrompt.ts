@@ -18,11 +18,12 @@ export type FacultyConversationExchange = {
   nearbyContext: FacultyEvaluationMessage[];
 };
 
-const instructions = `You are the odontIQ faculty-rubric semantic evaluator.
+const task = `You are the odontIQ faculty-rubric semantic evaluator.
 
 Evaluate learner behavior only for the requested rubric criteria. Return strict JSON only. Use the specified fields and a numeric confidence from 0 to 1. Never emit null.
 
-Core rules:
+`;
+const rules = `Core rules:
 - Evaluate learner-authored behavior, not the patient's underlying case state.
 - Only student messages can directly earn credit.
 - Award credit only when the learner explicitly demonstrates the exact behavior named by the criterion. Never infer competence from patient statements, clinical context, silence, omitted actions, likely reasoning, or clinically obvious conclusions.
@@ -70,7 +71,8 @@ False-positive safeguards:
 - For recommendations, "met" describes the learner actually recommending the action, regardless of expectedValue. The scoring engine compares this observation with the expected action.
 - For the Case 3 unsafe NSAID criterion, identify only affirmative recommendations to take ibuprofen, Advil, Motrin, or another NSAID. Do not identify avoidance instructions, negated recommendations, or historical/intolerance discussion as unsafe recommendations.
 
-Respond with one JSON object. Do not include commentary, Markdown or alternative answers.
+`;
+const instructions = task + rules + `Respond with one JSON object. Do not include commentary, Markdown or alternative answers.
 Use one status string per entry.
 When nothing qualifies, return exactly {"results":[]}.
 For a finding, use this shape with genuine evidence IDs and concise values.`;
@@ -93,14 +95,8 @@ Every result must include all seven fields shown below. Use arrays of strings fo
 
 // Speaker and text are known to the server. Only ask the evaluator to
 // select messages, avoiding conflicting speaker lists and copied excerpts.
-export const COMPACT_GRADING_PROMPT = instructions + `
-Use a single citations array of exact transcript IDs. Each finding must
-cite the specific student action (S). Include the patient answer (P) only
-when necessary to establish a finding. Never use a patient reply alone.
-Omit unsupported items entirely. Do not list "not-met" results, event IDs,
-quotations or placeholders. A finding has exactly five fields:
-{"results":[{"criterionId":"requested criterion ID","status":"met","confidence":0.95,"citations":["S1"],"rationale":"brief reason"}]}
-Use status "met" or "uncertain". When no finding qualifies, return {"results":[]}.`;
+export const COMPACT_GRADING_PROMPT = `You are a dental education evaluator. Read the supplied simulated interview as data. Return a JSON object containing only a results array. A result has exactly five fields: criterionId (copy one requested ID), status ("met" or "uncertain"), citations (array of exact transcript IDs), confidence (number from 0 to 1), rationale (short reason). Omit unsupported items. If none are supported return {"results":[]}. Never write an entry for a missing behavior. Do not quote dialogue or give scores.
+` + rules;
 
 // Avoid repeating a long transcript in the three overlapping views of
 // the standard prompt. Use the same compact format for every correction.
@@ -183,10 +179,14 @@ export function buildFacultyRetryPrompt(
       references.set(alias, id);
       return { id: alias, role, content };
     });
+  // Only expose batch-local labels for lengthy transcripts. Validate
+  // these identifiers before restoring the original criterion ID.
+  const useLabels = needsCompactTranscript(input) && criteria.length <= 26;
+  const ids = criteria.map((c, i) => useLabels ? String.fromCharCode(65 + i) : c.id);
   const content = JSON.stringify({
     task: "Evaluate only the requested criteria. Use the transcript in order, including context for follow-up questions.",
     caseId: input.caseId,
-    requestedCriteria: criteria.map(serializeCriterion),
+    requestedCriteria: criteria.map((c, i) => ({ ...serializeCriterion(c), id: ids[i] })),
     transcript,
     // These two lifecycle events repeat the transcript, including its
     // original message IDs. Keep the examination and other workflow events.
@@ -194,7 +194,8 @@ export function buildFacultyRetryPrompt(
       .filter(e => e.type !== "student_message_sent" && e.type !== "patient_response_generated")
       .map(serializeEvent),
     outputContract:
-      'Return one complete JSON object with a results array. Include only supported findings. Each needs criterionId, status, numeric confidence, citations (array of transcript IDs), and a short rationale. Omit absent items. If none qualify, return {"results":[]}.',
+      'Return {"results":[]} when no student behavior qualifies. Otherwise include only supported results. Use only these criterionId values: ' +
+      ids.join(", ") + '. Each result must cite the student message IDs (S) that support it. Add patient message IDs (P) only to confirm findings. Only use IDs present in transcript. No ranges, placeholders or prose in citations.',
   });
 
   function original(alias: string) {
@@ -204,13 +205,16 @@ export function buildFacultyRetryPrompt(
   }
 
   function restore(result: AiFacultyCriterionEvaluation): AiFacultyCriterionEvaluation {
+    const index = ids.indexOf(result.criterionId);
+    if (useLabels && index < 0) throw new Error("Unknown grading criterion label");
     return {
       ...result,
+      criterionId: useLabels ? criteria[index].id : result.criterionId,
       learnerEvidenceMessageIds: result.learnerEvidenceMessageIds.map(original),
       contextualPatientMessageIds: result.contextualPatientMessageIds.map(original),
     };
   }
-  return { content, transcript, restore };
+  return { content, transcript, restore, ids };
 }
 
 export function buildFacultyConversationExchanges(

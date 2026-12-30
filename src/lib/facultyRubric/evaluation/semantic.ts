@@ -148,7 +148,7 @@ export async function evaluateSemanticFacultyCriteria({
       }
       const parsed = parseAndValidateAiFacultyEvaluationResponse({
         text: response.text,
-        requestedCriterionIds: criteria.map(c => c.id),
+        requestedCriterionIds: compact?.ids ?? criteria.map(c => c.id),
         messages: compact?.transcript ?? normalizedInput.messages,
         compact: Boolean(compact),
       });
@@ -161,7 +161,10 @@ export async function evaluateSemanticFacultyCriteria({
         correction = field
           ? " The invalid or missing field was " + field + ". Only supply criterionId, status, numeric confidence, citations (one array of transcript IDs), and rationale for supported findings."
           : brokenItem ? " Output each requested criterion at most once."
-          : codes.includes("invalid-ai-message-id") ? " Use only S IDs for students and P IDs for patients from this transcript. Never invent IDs."
+          : codes.includes("invalid-ai-message-id") && compact
+            ? " Use only S IDs for students and P IDs for patients. Allowed citations: " +
+              compact.transcript.map(m => m.id).join(", ") +
+              ". Never cite an exam or event ID. If no student message supports the finding, omit it."
           : codes.includes("invented-ai-evidence-excerpt") ? " Provide citations only. Do not generate quotations."
           : codes.includes("unknown-ai-criterion-id") ? " Only return criterion IDs in requestedCriteria."
           : "";

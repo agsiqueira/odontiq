@@ -41,7 +41,12 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   requestedCriterionIds: string[];
   messages: FacultyEvaluationMessage[];
 }): AiFacultyCriterionEvaluationParseResult {
-  const parsed = parseJsonObject(text);
+  const decoded = parseJsonObject(text);
+  // Some providers return the results list directly. Normalize only a
+  // complete, nonempty list on the compact path. Keep the same per-item
+  // validation and fail the whole batch on any issue.
+  const parsed = compact && Array.isArray(decoded) && decoded.length > 0
+    ? { results: decoded } : decoded;
   const issues: FacultyCriterionEvaluationValidationIssue[] = [];
 
   if (!isAiResponseShape(parsed)) {
