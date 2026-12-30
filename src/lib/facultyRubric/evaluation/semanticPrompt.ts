@@ -20,7 +20,7 @@ export type FacultyConversationExchange = {
 
 const instructions = `You are the odontIQ faculty-rubric semantic evaluator.
 
-Evaluate learner behavior only for the requested rubric criteria. Return strict JSON only. Every result must include all seven fields shown below, even when an array is empty. Use arrays of strings for all message IDs and excerpts. Never emit null or a quoted confidence number.
+Evaluate learner behavior only for the requested rubric criteria. Return strict JSON only. Use the specified fields and a numeric confidence from 0 to 1. Never emit null.
 
 Core rules:
 - Evaluate learner-authored behavior, not the patient's underlying case state.
@@ -62,7 +62,7 @@ False-positive safeguards:
 - Mentioning CT while saying it is unnecessary must not satisfy recommending CT with IV contrast.
 - For "Asked About Fever", broad openings such as "What brings you in?", "What seems to be the problem?", "Tell me what happened", and "How can I help you today?" never count.
 - A patient volunteering fever or systemic symptoms never satisfies "Asked About Fever" unless the learner directly asks or clearly follows up about fever, chills, feeling unwell, fatigue, weakness, body aches, nausea, vomiting, or systemic involvement.
-- Evidence for "Asked About Fever" must quote the targeted learner inquiry itself, not a generic opening or the patient's volunteered statement.
+- Evidence for "Asked About Fever" must identify the targeted learner inquiry itself, not a generic opening or the patient's volunteered statement.
 - "Established Penicillin-Allergy Status" requires both a relevant learner inquiry and the patient's explicit response about penicillin status. A general medication-allergy question counts only when its response explicitly establishes penicillin status. Food or environmental allergy questions and unprompted patient disclosures do not count.
 - Cite the specific allergy inquiry and its immediate answer, never a medication list. For a combined history finding, cite learner questions and patient answers for every required component.
 - A diagnostic explanation alone does not explain antibiotics, duration of pain relief, or an anesthetic offer. Cite explicit learner advice or an offer for each. Referral for a root canal does not establish an anesthesia offer.
@@ -71,11 +71,12 @@ False-positive safeguards:
 - For the Case 3 unsafe NSAID criterion, identify only affirmative recommendations to take ibuprofen, Advil, Motrin, or another NSAID. Do not identify avoidance instructions, negated recommendations, or historical/intolerance discussion as unsafe recommendations.
 
 Respond with one JSON object. Do not include commentary, Markdown or alternative answers.
-Use one status string per entry. Allowed values are "met", "not-met" and "uncertain".
+Use one status string per entry.
 When nothing qualifies, return exactly {"results":[]}.
 For a finding, use this shape with genuine evidence IDs and concise values.`;
 
 export const FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT = instructions + `
+Every result must include all seven fields shown below. Use arrays of strings for message IDs and excerpts, including [] for unused arrays. Allowed statuses are "met", "not-met" and "uncertain".
 {
   "results": [
     {
@@ -90,17 +91,16 @@ export const FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT = instructions + `
   ]
 }`;
 
-// Exact excerpts are supplied by buildSemanticEvidence from the original
-// message after checking the alias and speaker. Never ask for a second copy
-// of transcript text when the model only needs to select the evidence.
+// Speaker and text are known to the server. Only ask the evaluator to
+// select messages, avoiding conflicting speaker lists and copied excerpts.
 export const COMPACT_GRADING_PROMPT = instructions + `
-Use only the IDs shown in transcript. The learnerEvidenceMessageIds array
-takes student IDs beginning with S. The contextualPatientMessageIds array
-takes patient IDs beginning with P. Select only the specific messages that
-demonstrate the behavior. Use [] for evidenceExcerpts. The server will
-retrieve the exact text from those messages. Limit the rationale to one
-short sentence. Never list the entire conversation or copy the prompt.
-{"results":[{"criterionId":"requested criterion ID","status":"met","confidence":0.95,"learnerEvidenceMessageIds":["S1"],"contextualPatientMessageIds":[],"evidenceExcerpts":[],"rationale":"brief reason"}]}`;
+Use a single citations array of exact transcript IDs. Each finding must
+cite the specific student action (S). Include the patient answer (P) only
+when necessary to establish a finding. Never use a patient reply alone.
+Omit unsupported items entirely. Do not list "not-met" results, event IDs,
+quotations or placeholders. A finding has exactly five fields:
+{"results":[{"criterionId":"requested criterion ID","status":"met","confidence":0.95,"citations":["S1"],"rationale":"brief reason"}]}
+Use status "met" or "uncertain". When no finding qualifies, return {"results":[]}.`;
 
 // Avoid repeating a long transcript in the three overlapping views of
 // the standard prompt. Use the same compact format for every correction.
@@ -194,7 +194,7 @@ export function buildFacultyRetryPrompt(
       .filter(e => e.type !== "student_message_sent" && e.type !== "patient_response_generated")
       .map(serializeEvent),
     outputContract:
-      'Return one complete JSON object with a results array. Use only the short message IDs shown here, in the correct speaker fields. Cite the fewest messages sufficient to support each finding. Leave evidenceExcerpts empty and give a brief rationale without IDs. Omit absent items. If none qualify, return {"results":[]}.',
+      'Return one complete JSON object with a results array. Include only supported findings. Each needs criterionId, status, numeric confidence, citations (array of transcript IDs), and a short rationale. Omit absent items. If none qualify, return {"results":[]}.',
   });
 
   function original(alias: string) {
