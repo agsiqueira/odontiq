@@ -114,6 +114,18 @@ export function supportsSpecificCriterion(
   const parts = learnerMessages.flatMap(m => sentences(m.content));
   const statements = parts.filter(s => !ask(s) && !/\b(?:you said|previously|last time|was told)\b/i.test(s));
   switch (name) {
+    case "recognized-wbc-neutrophilia": {
+      // C2-EX-005 is a stated lab finding. Shared words in the item title
+      // (e.g. "with") and descriptions of infection alone cannot support it.
+      const count = /\b(?:wbc(?: count)?|white (?:(?:blood )?cell )?count|leukocyte count)\s*(?:is|was|of|at|shows?|:|=)?\s*(\d+(?:[.,]\d+)?)\b/gi;
+      const differential = /\b(?:neutrophil(?:ic|s)?[- ](?:predominant|predominance|predominate|leukocytosis)|neutrophilia|predominantly neutrophils|(?:raised|elevated|high) neutrophils?|neutrophils? (?:are |is )?(?:high|elevated|predominant))\b/i;
+      const findings = statements.filter(s =>
+        !/\b(?:no|not|never|without|normal|negative|absent|unlikely|\w+n't|if|could|might|possibly|possible|maybe|whether|check|test for|order|look for|rule out|expect|would)\b/i.test(s));
+      const counts = findings.flatMap(s => [...s.matchAll(count)].map(m => m[1]));
+      if (counts.some(value => !/^(?:14\.8|14,?800)$/.test(value))) return false;
+      return findings.some(s => differential.test(s)) &&
+        (counts.length > 0 || findings.some(s => /\bleukocytosis\b/i.test(s)));
+    }
     case "recognized-ct-abscess-cellulitis": {
       // This imaging item is separate from the rubric's diagnosis item.
       const findings = statements.filter(s =>
