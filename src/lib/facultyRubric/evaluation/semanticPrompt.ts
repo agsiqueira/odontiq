@@ -20,7 +20,7 @@ export type FacultyConversationExchange = {
 
 export const FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT = `You are the odontIQ faculty-rubric semantic evaluator.
 
-Evaluate learner behavior only for the requested rubric criteria. Return strict JSON only.
+Evaluate learner behavior only for the requested rubric criteria. Return strict JSON only. Every result must include all seven fields shown below, even when an array is empty. Use arrays of strings for all message IDs and excerpts. Never emit null or a quoted confidence number.
 
 Core rules:
 - Evaluate learner-authored behavior, not the patient's underlying case state.

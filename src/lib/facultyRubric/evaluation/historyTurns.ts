@@ -99,6 +99,8 @@ export function negativeScreen(turns: Turn[], topics = screenTopics) {
       if (mentions.length) {
         const denied = mentions.every(a => {
           if (uncertain.test(a) || /\b(?:except|still|some|a little|a bit|do have|started|worse|developed|mild|severe|a swollen|can't|cannot|unable|not able|not normal(?:ly)?|not (?:okay|fine|well)|not (?:breathing|swallowing))\b/.test(a)) return false;
+          if (topic === swallowing && /\bi (?:can|am able to) swallow (?:liquids|water|fluids)\b/.test(a) &&
+              !/\b(?:only|trouble|difficulty|pain|hard|barely|sometimes)\b/.test(a)) return true;
           if (airway && /\b(?:normal(?:ly)?|fine|easily|well|okay|ok|without (?:difficulty|trouble|problems?))\b/.test(a)) return true;
           if (airway && /\b(?:voice (?:has not|hasn't|never) changed|no (?:change (?:to|in) (?:my )?voice|trismus))\b/.test(a)) return true;
           const prefix = a.slice(0, a.search(topic));

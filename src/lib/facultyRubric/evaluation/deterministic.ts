@@ -1,3 +1,4 @@
+import { statementEvidence } from "./statementEvidence";
 import { historyEvidence } from "./historyEvidence";
 import { painHistoryExchange } from "./painHistory";
 import { facultyRubrics } from "../caseRubrics";
@@ -132,15 +133,15 @@ function evaluateCriterionDeterministically({
     return undefined;
   }
 
-  const history = historyEvidence(criterion.id, messages);
-  if (history?.evidence.length && criterion.expectation === "required") {
+  const supported = historyEvidence(criterion.id, messages) ?? statementEvidence(criterion.id, messages);
+  if (supported?.evidence.length && criterion.expectation === "required") {
     return createDeterministicEvaluation({
       caseId, criterion, status: "met", confidence: 0.95,
-      evidence: history.evidence.map(m => ({
+      evidence: supported.evidence.map(m => ({
         source: m.role === "student" ? "student-message" : "patient-response",
         messageId: m.id, excerpt: m.content,
       })),
-      rationale: history.rationale,
+      rationale: supported.rationale,
     });
   }
 
