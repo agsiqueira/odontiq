@@ -56,11 +56,18 @@ const promptDentalCare: Action = s =>
   && /\b(?:arrange|refer|schedule|find|see|visit|go to|appointment|follow[- ]?up)\b/i.test(s);
 const affordableCare = direct(s => plan.test(s) && promptDentalCare(s)
   && /\b(?:sliding[- ]scale|low[- ]cost|free|reduced[- ]fee|affordable)\b/i.test(s));
-const safetyNet: Action = s =>
-  /^(?:please |you (?:should|must|need to) )?(?:return|come back|seek (?:emergency|urgent|immediate) (?:care|help))\b.{0,32}\b(?:if|for|with|should)\b/i.test(s)
-  && /\b(?:swelling|fever|drainage)\b/i.test(s)
-  && /\b(?:breath(?:e|ing)|swallow(?:ing)?|drooling|voice changes?)\b/i.test(s)
-  && !negative.test(s);
+const safetyNet: Action = s => {
+  // Conditional instructions may put the action before or after the signs.
+  // A symptom question or a future antibiotic plan is not a return precaution.
+  if (/^if (?:you |your )/.test(s.toLowerCase()) && !negative.test(s) &&
+      /\b(?:swelling|fever|drainage|pus)\b/i.test(s) && /\b(?:breath(?:e|ing)|swallow(?:ing)?|drooling|voice changes?)\b/i.test(s) &&
+      /,\s*(?:please |you (?:must|should|need to) )?(?:come back|return|seek (?:emergency|urgent|immediate) (?:care|help))(?: (?:now|immediately|right away|to (?:the )?(?:er|ed)))?[.!]?$/i.test(s)) return true;
+  return (
+    /^(?:please |you (?:should|must|need to) )?(?:return|come back|seek (?:emergency|urgent|immediate) (?:care|help))\b.{0,32}\b(?:if|for|with|should)\b/i.test(s)
+    && /\b(?:swelling|fever|drainage)\b/i.test(s)
+    && /\b(?:breath(?:e|ing)|swallow(?:ing)?|drooling|voice changes?)\b/i.test(s)
+    && !negative.test(s));
+};
 
 const actions: Record<string, Action> = {
   "recognized-impending-airway-compromise": s =>
@@ -70,6 +77,14 @@ const actions: Record<string, Action> = {
     && !negative.test(s),
   "recommended-admission": recommends(/\b(?:(?:(?:hospital|inpatient) )?admission|admit you|be admitted)\b/i),
   "recommended-iv-antibiotics": recommends(/\b(?:iv|intravenous) antibiotics?\b/i),
+  "recommended-cbc-bmp": direct(s =>
+    /^(?:(?:i|we) (?:should|will|recommend|need to)|let's|please|i'll|we'll|order|obtain|check)\b/i.test(s) &&
+    /\b(?:cbc|complete blood count)\b/i.test(s) &&
+    /\b(?:bmp|basic metabolic panel)\b/i.test(s) &&
+    !/\b(?:or|whether|decide|discuss|talk|results?|review|history|normal|already|consider|instead|avoid|only)\b/i.test(s)),
+  "recognized-no-abscess-findings": s =>
+    /^(?:on exam(?:ination)?,? )?(?:i (?:see|find|observe|note)|there (?:is|are)) no (?:gum |gingival |facial )?(?:swelling (?:or |and |, )?(?:any )?(?:pus|purulence)|(?:pus|purulence) (?:or |and )?swelling)\b/i.test(s) &&
+    !/\b(?:but|however|except|if|might|uncertain|actually|some|there's)\b/i.test(s),
   "recommended-lactate": recommends(/\b(?:serum |blood )?lactate(?: level| test)?\b/i),
   "recognized-no-deep-space-involvement": s =>
     /\b(?:ct|scan|imaging)\b.{0,30}\b(?:no|without|doesn't show|does not show|negative for) (?:any )?deep[- ]space (?:involvement|spread|extension|infection)\b/i.test(s)
@@ -115,6 +130,7 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
       return inquiry.test(s) && biting.test(s) && pain.test(s) && !/\b(?:stop|avoid|medicine|medication|relieve|improve|help|decrease)\b/i.test(s);
     }
     if (!check || s.includes("?")) return false;
+    if (criterion.name === "recognized-no-abscess-findings" && criterion.id !== "C5-EX-006") return false;
     // Keep the reason for a referral distinct from a negative order. A
     // cost reassurance can follow an affirmative plan for an urgent visit.
     if (criterion.name === "recommended-prompt-dental-follow-up" || criterion.name.startsWith("planned-around-")) {
@@ -171,7 +187,17 @@ export function recoverLearnerActions(
       continue;
     }
     const eligible = criterion.evaluationMode === "conversation-question" ? students : currentStatements;
-    const m = directDiagnosis(criterion, students) ?? eligible.find(item => statesAction(criterion, item.content));
+    // Require the anesthetic and its time limit in the same learner turn.
+    // A claim about temporary relief from drainage alone is a different item.
+    const duration = criterion.name === "explained-temporary-pain-relief" && eligible.find(item => {
+      const s = normalize(item.content);
+      return /\b(?:nerve block|dental block|local an[ae]sthe\w*|numb (?:the|your|that) (?:area|tooth|jaw))\b/i.test(s) &&
+        s.split(/(?<=[.!?;])\s+/).some(sentence =>
+          /^(?:(?:the|this|that|your) )?(?:numbness|numbing|(?:nerve |dental )?block|an[ae]sthetic) (?:will |eventually |does )?(?:wears? off|is temporary)\b/i.test(sentence) &&
+          !sentence.includes("?") && !negative.test(sentence) && !conditional.test(sentence)) &&
+        !/\b(?:you said|example|imagine|your (?:doctor|dentist)|last time|told|quoted|hypothetical\w*)\b/i.test(s);
+    });
+    const m = duration || directDiagnosis(criterion, students) || eligible.find(item => statesAction(criterion, item.content));
     if (!m) continue;
     extra.push({
       caseId, criterionId: criterion.id, status: "met", confidence: 0.95,

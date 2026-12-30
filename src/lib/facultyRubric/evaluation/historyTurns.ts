@@ -62,6 +62,11 @@ export function homeMedication(turns: Turn[]) {
       .replace(/\b(?:allergic|reaction) to\b.*/g, "");
     if (/\b(?:are you allowed|after taking|planning on|would you|can you take|could you take|should|recommend|want to|prescribe|like to|planning to|going to|allergy medicine|for (?:your )?allergies|could help|would help)\b/.test(history)) return false;
     if (/\b(?:taken|tried|taking|using|take|use) (?:any|anything|something) (?:for|to (?:help|relieve))\b/.test(history)) return true;
+    // A targeted question about prior pain relief can establish home
+    // medication use when its immediate reply names the product.
+    if (/\bwhat (?:did you|have you) (?:use(?:d)?|take|taken|try|tried) (?:at home )?(?:for|to relieve) (?:the |your |this )?(?:tooth|dental )?pain\b/.test(history) &&
+        medicine.test(t.answer) && !uncertain.test(t.answer) &&
+        !/\b(?:allerg\w*|suggested|recommended|prescribed|tomorrow|mother|father|child)\b/.test(t.answer)) return true;
     if (!medicine.test(history)) return false;
     if (/^(?:any|what|which) (?:medications?|meds|medicines?)(?: at home)?[?!.]?$/.test(history)) return true;
     if (/\b(?:taking|taken|tried|take|used|using|use|currently on|at home|already tried|current medications?)\b/.test(history)) return true;
