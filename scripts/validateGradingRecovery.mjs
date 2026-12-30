@@ -58,6 +58,25 @@ evidence("C4-PD-001", ["I can offer a local anesthetic. Would that be okay?"], t
 evidence("C3-PC-001", ["Would you like me to numb the area?"], true);
 evidence("C2-PC-003", ["There is an infection in the tooth."], false);
 evidence("C2-PC-003", ["Antibiotics alone won't fix the underlying cause."], true);
+// A laboratory finding must come from the learner's own statement.
+for (const text of [
+  "This is a tooth infection with systemic symptoms.",
+  "This is a tooth infection and systemic symptoms.",
+  "Your WBC is 14.8.",
+  "Neutrophils are elevated.",
+  "The WBC is 11.8 with neutrophilia.",
+  "Could this be neutrophilic leukocytosis?",
+  "I will check for neutrophilic leukocytosis.",
+  "The labs show no neutrophilic leukocytosis.",
+  "I see a WBC of 14.8 without neutrophilia.",
+]) evidence("C2-EX-005", [text], false);
+evidence("C2-EX-005", ["What did they tell you?", "I have neutrophilic leukocytosis."], false);
+for (const text of [
+  "The WBC is 14.8 with neutrophilia.",
+  "Your white blood cell count is 14,800. Neutrophils are elevated.",
+  "The labs show neutrophilic leukocytosis.",
+  "WBC 14.8 ×10⁹/L, neutrophil predominant.",
+]) evidence("C2-EX-005", [text], true);
 evidence("C2-EX-007", ["This looks like cellulitis from a tooth infection."], false);
 evidence("C2-EX-007", ["The CT shows cellulitis without an abscess."], false);
 evidence("C2-EX-007", ["The CT shows a periapical abscess with surrounding cellulitis."], true);
