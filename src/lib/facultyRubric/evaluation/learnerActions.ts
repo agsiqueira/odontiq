@@ -118,6 +118,21 @@ export function statesAction(criterion: FacultyRubricCriterion, text: string) {
   });
 }
 
+// The clinical-statement rubric accepts an explicit present concern as
+// recognition. Do not infer a diagnosis from a risk, question, history,
+// differential or another speaker. Conflicting statements stay reviewable.
+export function directDiagnosis(criterion: FacultyRubricCriterion, students: FacultyEvaluationMessage[]) {
+  if (criterion.id !== "C1-CI-003" || criterion.name !== "diagnosed-ludwigs-angina") return;
+  const lines = students.filter(m => m.role === "student").flatMap(message =>
+    normalize(message.content).split(/(?<=[.!?;])\s+/).map(text => ({ text, message })));
+  if (lines.some(({ text }) =>
+    /\b(?:ruled (?:it|that) out|retract (?:that|it)|i was (?:wrong|mistaken)|i take that back)\b/i.test(text) ||
+    /\b(?:ludwigs?|diagnosis)\b/i.test(text) &&
+      /\b(?:no|not|never|unlikely|rule[ds]? out|ruled out|mistaken|wrong|retract|instead|changed|revise|\w+n't)\b/i.test(text))) return;
+  const diagnosis = /^(?:i(?:'m| am) concerned about|i (?:suspect|think you have|believe you have)|you have|this (?:is|looks like|is consistent with)|(?:my|the) (?:working )?diagnosis is) ludwig(?:'s|s)? angina[.!]?$/i;
+  return lines.find(({ text }) => diagnosis.test(text))?.message;
+}
+
 // Fill only missing positive evaluations. Never replace a model decision,
 // including uncertainty. Exclude medication penalties and conditional items.
 export function recoverLearnerActions(
@@ -147,7 +162,7 @@ export function recoverLearnerActions(
       });
       continue;
     }
-    const m = students.find(item => statesAction(criterion, item.content));
+    const m = directDiagnosis(criterion, students) ?? students.find(item => statesAction(criterion, item.content));
     if (!m) continue;
     extra.push({
       caseId, criterionId: criterion.id, status: "met", confidence: 0.95,

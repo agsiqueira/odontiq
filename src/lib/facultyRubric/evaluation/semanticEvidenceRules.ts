@@ -1,7 +1,7 @@
 import { statementEvidence } from "./statementEvidence";
 import { historyEvidence } from "./historyEvidence";
 import { supportsSpecificCriterion } from "./criterionEvidence";
-import { statesAction } from "./learnerActions";
+import { directDiagnosis, statesAction } from "./learnerActions";
 import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
 import type { FacultyEvaluationMessage } from "./types";
 import type { FacultyRubricCriterion } from "../types";
@@ -367,6 +367,7 @@ export function assessUncertainEvidence(
 ) {
   if (criterion.expectedValue === false || criterion.expectation !== "required") return "review";
   const students = messages.filter(m => m.role === "student");
+  if (directDiagnosis(criterion, students)) return "direct-diagnosis";
   if (criterion.name === "asked-about-fever" && criterion.evaluationMode === "conversation-question" &&
       students.some(m => statesAction(criterion, m.content))) {
     // The question itself establishes this behavior. Let the existing action
@@ -399,6 +400,14 @@ export function assessUncertainEvidence(
     case "recognized-normal-lactate-bmp":
       related = mentions(/\b(?:lactate|lactic acid|bmp|metabolic panel)\b/i) &&
         mentions(/\b(?:normal|within|unremarkable|reassuring|elevated|high|low|abnormal|results?|levels? (?:are|is|of)|\d+(?:\.\d+)?)\b/i);
+      break;
+    case "recommended-source-control-after-stabilization":
+      // Looking for a source is distinct from arranging treatment of it.
+      related = mentions(/\b(?:source control|drain\w*|extract\w*|root canal|endodont\w*|definitive (?:care|treatment)|dental (?:care|treatment)|(?:treat|remove|address|control|eliminate|manage) (?:the |your )?(?:source|cause|tooth|infected tooth))\b/i);
+      break;
+    case "recognized-ct-abscess-cellulitis":
+      // An observation about deep spaces alone belongs to a different item.
+      related = mentions(/\b(?:abscess\w*|cellulitis|fluid collection|phlegmon|purulent collection)\b/i);
       break;
     case "recognized-cold-negative":
       related = mentions(/\b(?:cold|ice|thermal|temperature|vitality|sensibility)\b/i);

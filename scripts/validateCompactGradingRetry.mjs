@@ -303,3 +303,26 @@ for (const [id, unrelated, partial] of [
 }
 await checkUncertainty("C4-PC-001", "I'd like to help.", "not-met", []);
 console.log("Uncertainty checks passed for direct questions, unsupported references and partial evidence.");
+
+// Credit recognition of a named diagnosis only in the learner's own
+// conclusion. Evidence for adjacent management and scan criteria is separate.
+for (const line of [
+  "I'm concerned about Ludwig's angina.",
+  "You need urgent care. I am concerned about Ludwig’s angina. Do you have questions?",
+  "My working diagnosis is Ludwigs angina.",
+]) await checkUncertainty("C1-CI-003", line, "met");
+for (const line of [
+  "I am not concerned about Ludwig's angina.",
+  "Do you have a history of Ludwig's angina?",
+  "Someone suggested Ludwig's angina.",
+  "My working diagnosis is Ludwig's angina or a different infection.",
+  "I'm concerned about Ludwig's angina. I've ruled out Ludwig's angina.",
+  "I'm concerned about a risk of Ludwig's angina.",
+  "I'm concerned about Ludwig's angina. I take that back.",
+]) await checkUncertainty("C1-CI-003", line, "uncertain");
+await checkUncertainty("C1-CI-003", "What did you hear?", "not-met", ["P1"]);
+await checkUncertainty("C1-MP-011", "After stabilization we'll look for the source.", "not-met");
+await checkUncertainty("C1-MP-011", "We might need to extract the tooth.", "uncertain");
+await checkUncertainty("C2-EX-007", "The CT shows no deep space involvement.", "not-met");
+await checkUncertainty("C2-EX-007", "The scan may show cellulitis.", "uncertain");
+console.log("Diagnosis, source control and imaging evidence checks passed.");
