@@ -1,3 +1,4 @@
+import { caseFiveHistory } from "./caseFiveHistory";
 import { supportsSpecificCriterion } from "./criterionEvidence";
 import { statesAction } from "./learnerActions";
 import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
@@ -94,6 +95,20 @@ export const semanticEvidenceRules: SemanticEvidenceRule[] = [
   },
 ];
 
+// A broad model citation cannot bypass a missing component of a history
+// finding. Check IDs against the original order, including intervening turns.
+function matchesHistory(
+  id: string | undefined,
+  messages: FacultyEvaluationMessage[],
+  result: { learnerEvidenceMessageIds: string[]; contextualPatientMessageIds?: string[] },
+) {
+  const match = id && caseFiveHistory(id, messages);
+  if (!match) return undefined;
+  return match.evidence.length > 0 && match.evidence.every(m =>
+    m.role === "student" ? result.learnerEvidenceMessageIds.includes(m.id)
+      : result.contextualPatientMessageIds?.includes(m.id));
+}
+
 export function validateTargetedSemanticEvidence({
   criterionName,
   criterionId,
@@ -106,6 +121,8 @@ export function validateTargetedSemanticEvidence({
     Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
+  const history = matchesHistory(criterionId, messages, result);
+  if (history !== undefined) return { applicable: true, valid: history } as const;
   if (criterionId === "C2-IG-002") {
     return {
       applicable: true,
@@ -194,6 +211,10 @@ export function validateExplicitLearnerEvidence({
     Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
+  const history = matchesHistory(criterion.id, messages, result);
+  if (history !== undefined) return history
+    ? ({ valid: true } as const)
+    : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
   const messagesById = new Map(messages.map((message) => [message.id, message]));
   const learnerMessages = result.learnerEvidenceMessageIds
     .map((messageId) => messagesById.get(messageId))

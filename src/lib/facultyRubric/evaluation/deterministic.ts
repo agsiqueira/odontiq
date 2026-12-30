@@ -1,3 +1,4 @@
+import { caseFiveHistory } from "./caseFiveHistory";
 import { painHistoryExchange } from "./painHistory";
 import { facultyRubrics } from "../caseRubrics";
 import type { FacultyRubricCriterion } from "../types";
@@ -129,6 +130,18 @@ function evaluateCriterionDeterministically({
 
   if (criterion.expectation === "neutral") {
     return undefined;
+  }
+
+  const history = caseFiveHistory(criterion.id, messages);
+  if (history?.evidence.length && criterion.expectation === "required") {
+    return createDeterministicEvaluation({
+      caseId, criterion, status: "met", confidence: 0.95,
+      evidence: history.evidence.map(m => ({
+        source: m.role === "student" ? "student-message" : "patient-response",
+        messageId: m.id, excerpt: m.content,
+      })),
+      rationale: history.rationale,
+    });
   }
 
   // Only confirmed exchanges are resolved before semantic batching.
