@@ -118,7 +118,7 @@ export function supportsSpecificCriterion(
       // C2-EX-005 is a stated lab finding. Shared words in the item title
       // (e.g. "with") and descriptions of infection alone cannot support it.
       const count = /\b(?:wbc(?: count)?|white (?:(?:blood )?cell )?count|leukocyte count)\s*(?:is|was|of|at|shows?|:|=)?\s*(\d+(?:[.,]\d+)?)\b/gi;
-      const differential = /\b(?:neutrophil(?:ic|s)?[- ](?:predominant|predominance|predominate|leukocytosis)|neutrophilia|predominantly neutrophils|(?:raised|elevated|high) neutrophils?|neutrophils? (?:are |is )?(?:high|elevated|predominant))\b/i;
+      const differential = /\b(?:neutrophil(?:ic|s)?[- ](?:predominant|predominance|predominate|leukocytosis)|neutrophilia|(?:mostly|predominantly|mainly) neutrophils|(?:raised|elevated|high) neutrophils?|neutrophils? (?:are |is )?(?:high|elevated|predominant))\b/i;
       const findings = statements.filter(s =>
         !/\b(?:no|not|never|without|normal|negative|absent|unlikely|\w+n't|if|could|might|possibly|possible|maybe|whether|check|test for|order|look for|rule out|expect|would)\b/i.test(s));
       const counts = findings.flatMap(s => [...s.matchAll(count)].map(m => m[1]));

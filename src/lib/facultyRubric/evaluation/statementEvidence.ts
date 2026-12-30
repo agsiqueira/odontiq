@@ -1,3 +1,4 @@
+import { clinicalStatementEvidence, unretracted } from "./clinicalStatements";
 import type { FacultyEvaluationMessage as Message } from "./types";
 
 // Resolve direct statements before batching. A second student statement may
@@ -12,8 +13,8 @@ const hypothetical = /\b(?:if|unless|whether|might|maybe|possibly|consider\w*|ma
 const affirmative = (s: string) => !negative.test(s) &&
   !hypothetical.test(s.replace(/\bas (?:soon|quickly) as possible\b/g, ""));
 const plan = /\b(?:we (?:need(?: to)?|should|will|must|can|are going to)|we'll|you (?:need(?: to)?|should|must)|i (?:recommend|advise|will|want to|plan to|am going to)|i'm going to|i'm (?:calling|paging|consulting|requesting)|we're (?:calling|paging|consulting|requesting)|i'd like to|let's|i'll|(?:the|our|my) plan is to)\b/;
-const order = /^(?:please )?(?:start|sit|arrange|request|monitor|maintain|keep|consult|contact|page|call|get|give|administer|provide|recommend|refer|place)\b/;
-const conclusion = /\b(?:you (?:have|likely have)|i (?:think|suspect|believe|diagnose|see|find)|(?:this|it) (?:is|suggests|looks like|sounds like)|(?:suggests?|indicates?|consistent with|diagnosis (?:is|of)|shows?|reveals?|demonstrates?|there is|we have))\b/;
+const order = /^(?:please )?(?:start|stay|sit|arrange|request|monitor|maintain|keep|consult|contact|page|call|get|give|administer|provide|recommend|refer|place)\b/;
+const conclusion = /\b(?:you (?:have|likely have)|i (?:think|suspect|believe|diagnose|(?:can )?see|find)|(?:this|it) (?:is|suggests|looks like|sounds like)|(?:suggests?|indicates?|consistent with|diagnosis (?:is|of)|shows?|reveals?|demonstrates?|there is|we have))\b/;
 
 function proposes(s: string, target: RegExp) {
   const at = s.search(target);
@@ -70,9 +71,9 @@ function fullDiagnosis(lines: Line[]) {
 
 function progression(lines: Line[]) {
   for (const [index, line] of lines.entries()) {
-    const s = line.text;
+    const s = line.text.split(/,? (?:but|however|yet) /).at(-1)!;
     if (negative.test(s) || /\b(?:if|unless|return|watch for|history|pain|toothache)\b/.test(s) ||
-        !/\b(?:(?:could|may|might|can|will) (?:quickly |rapidly )?(?:progress|spread|worsen|get worse|advance)|risk of (?:progression|spreading|spread|worsening))\b/.test(s)) continue;
+        !/\b(?:(?:could|may|might|can|will) (?:still |quickly |rapidly )?(?:progress|spread|worsen|get worse|advance)|risk of (?:progression|spreading|spread|worsening))\b/.test(s)) continue;
     if (infection.test(s)) return [line];
     const prior = lines[index - 1];
     if (prior?.message === line.message && affirmative(prior.text) && infection.test(prior.text) &&
@@ -117,11 +118,11 @@ const rules = new Map<string, Rule>([
 
 export function statementEvidence(id: string, messages: Message[]) {
   const rule = rules.get(id);
-  if (!rule) return;
-  const lines = messages.filter(m => m.role === "student").flatMap(message =>
+  if (!rule) return clinicalStatementEvidence(id, messages);
+  const lines = unretracted(messages).flatMap(message =>
     message.content.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim()
       .split(/(?<=[.!?;])\s+/)
-      .filter(s => s && !s.includes("?") && !question.test(s) && !reported.test(s))
+      .filter(s => s && !/[?"“”]/.test(s) && !question.test(s) && !reported.test(s))
       .map(text => ({ message, text })));
   const selected = rule.select(lines);
   return { rationale: rule.rationale, evidence: [...new Set(selected?.map(l => l.message))] };

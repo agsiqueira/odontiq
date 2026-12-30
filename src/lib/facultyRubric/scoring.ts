@@ -11,7 +11,7 @@ import type {
   FacultyRubricCompetency,
   FacultyRubricCriterion,
 } from "./types";
-import { getAuthoredExpectedValue } from "./report/comparison";
+import { getAuthoredExpectedValue, isAbsentInfectionRecognition } from "./report/comparison";
 
 export const FACULTY_RUBRIC_SCORING_VERSION =
   "faculty-rubric-scoring-passive-credit-v2";
@@ -210,7 +210,7 @@ export function scoreFacultyRubricEvaluations({
       criterion: rubricCriterion,
       rubric,
     });
-    const observedValue = getObservedValue(evaluation);
+    const observedValue = getObservedValue(evaluation, rubricCriterion);
     const penaltyPoints =
       !expected &&
       observedValue === true &&
@@ -595,8 +595,13 @@ function getEffectiveExpectedValue({
   return getAuthoredExpectedValue(criterion);
 }
 
-function getObservedValue(evaluation: FacultyCriterionEvaluation) {
+function getObservedValue(evaluation: FacultyCriterionEvaluation, criterion: FacultyRubricCriterion) {
   if (evaluation.status === "uncertain") return undefined;
+  if (isAbsentInfectionRecognition(criterion)) {
+    // A missing recognition does not prove a contrary diagnosis. Only an
+    // explicit positive finding can incur a deduction on this negative item.
+    return evaluation.observedValue ?? (evaluation.status === "met" ? false : undefined);
+  }
   return evaluation.observedValue ?? evaluation.status === "met";
 }
 

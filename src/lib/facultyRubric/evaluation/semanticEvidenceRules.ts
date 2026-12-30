@@ -1,3 +1,4 @@
+import { eligibleClinicalCitations } from "./clinicalStatements";
 import { turnsOf } from "./historyTurns";
 import { statementEvidence } from "./statementEvidence";
 import { historyEvidence } from "./historyEvidence";
@@ -168,6 +169,14 @@ export function validateExplicitLearnerEvidence({
     Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
+  if (criterion.id === "C1-CI-003") {
+    const recognition = directDiagnosis(criterion, messages);
+    if (recognition && result.learnerEvidenceMessageIds.includes(recognition.id)) return { valid: true } as const;
+    if (messages.some(m => m.role === "student" &&
+        /\b(?:retract|take (?:it|that) back|ruled (?:it|that) out|i was (?:wrong|mistaken))\b/i.test(m.content))) {
+      return { valid: false, reason: "learner-behavior-not-explicit" } as const;
+    }
+  }
   const statement = statementEvidence(criterion.id, messages);
   if (statement) return statement.evidence.length && statement.evidence.every(m => result.learnerEvidenceMessageIds.includes(m.id))
     ? ({ valid: true } as const)
@@ -177,7 +186,7 @@ export function validateExplicitLearnerEvidence({
     ? ({ valid: true } as const)
     : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
   const messagesById = new Map(messages.map((message) => [message.id, message]));
-  const learnerMessages = result.learnerEvidenceMessageIds
+  const learnerMessages = eligibleClinicalCitations(criterion.id, messages, result.learnerEvidenceMessageIds) ?? result.learnerEvidenceMessageIds
     .map((messageId) => messagesById.get(messageId))
     .filter(
       (message): message is FacultyEvaluationMessage => message?.role === "student",
@@ -387,6 +396,9 @@ export function assessUncertainEvidence(
         !/\b(?:if|should you develop|return|come back|seek|watch for)\b/i.test(content) &&
         (hasTargetedSystemicInquiry(result, [{ ...m, content }]) ||
           /\b(?:chills?|shivering|rigors?)\b/i.test(content))));
+      break;
+    case "recognized-fever-tachycardia":
+      related = mentions(/\b(?:fever|febrile|temp(?:erature)?|pulse|heart rate|tachycard\w*|vital signs?|bpm)\b/i);
       break;
     case "recognized-wbc-neutrophilia":
       related = mentions(/\b(?:wbc|white (?:blood )?(?:cells?|count)|leukocyt\w*|neutrophil\w*|14[.,]8|14,?800)\b/i);

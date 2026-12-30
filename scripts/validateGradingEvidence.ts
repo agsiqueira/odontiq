@@ -1,3 +1,4 @@
+import { buildFacultyComparisonRow } from "../src/lib/facultyRubric/report/comparison";
 import { parseAndValidateAiFacultyEvaluationResponse } from "../src/lib/facultyRubric/evaluation/semanticSchema";
 import assert from "node:assert/strict";
 import { facultyRubrics } from "../src/lib/facultyRubric/caseRubrics";
@@ -150,3 +151,45 @@ const recommends = report("Take ibuprofen for pain.", true);
 assert(!recommends.strength && recommends.gap);
 assert(recommends.score.penaltyPoints > 0);
 console.log("Grading evidence, omitted actions, non-student messages and medication feedback passed.");
+
+// A negative case finding and a prohibited recommendation have different
+// semantics. Recognition of an absent finding must never trigger a penalty.
+for (const caseId of ["case-04", "case-05"]) {
+  const rubric = facultyRubrics.find(r => r.caseId === caseId)!;
+  const criterion = rubric.criteria.find(c => c.name === "recognized-no-current-abscess-or-systemic-infection")!;
+  const criterionId = criterion.id;
+  const recognition: FacultyCriterionEvaluation = {
+    caseId, criterionId, status: "met", confidence: 1, evaluatedAt,
+    evaluationMethod: "ai-semantic", rationale: "The learner ruled out a current infection.",
+    evidence: [{ source: "student-message", messageId: "s", excerpt: "There is no abscess or systemic infection." }],
+  };
+  function replay(entry?: FacultyCriterionEvaluation) {
+    const evaluations = normalizeBidirectionalEvaluations({ caseId, evaluations:
+      finalizeMissingSupportedCriteria({ caseId, evaluations: entry ? [entry] : [], evaluatedAt }) });
+    const score = scoreFacultyRubricEvaluations({ caseId, evaluations });
+    const row = buildFacultyComparisonRow(criterion, evaluations.find(e => e.criterionId === criterionId));
+    return { item: score.criteria.find(c => c.criterionId === criterionId)!, score, row };
+  }
+  const correct = replay(recognition);
+  assert.equal(correct.item.penaltyPoints, 0, criterionId);
+  assert.equal(correct.item.earnedPoints, 0);
+  assert.equal(correct.item.observedValue, false);
+  assert.equal(correct.row.result, "Met");
+  assert.equal(correct.row.student, "Yes");
+  assert.equal(correct.row.expected, "Yes");
+  const missing = replay();
+  assert.equal(missing.item.penaltyPoints, 0);
+  assert.equal(missing.item.earnedPoints, 0);
+  assert.equal(missing.row.result, "Missed");
+  assert.equal(missing.score.possiblePoints, correct.score.possiblePoints);
+  assert.equal(correct.score.possiblePoints, caseId === "case-04" ? 35 : 38);
+  const review = replay({ ...recognition, status: "uncertain" });
+  assert.equal(review.item.penaltyPoints, 0);
+  assert.equal(review.row.result, "Uncertain");
+  const incorrect = replay({ ...recognition, status: "not-met", observedValue: true,
+    rationale: "The learner diagnosed a current abscess.",
+    evidence: [{ source: "student-message", messageId: "s", excerpt: "You have an abscess." }] });
+  assert.equal(incorrect.item.penaltyPoints, 1);
+  assert.equal(incorrect.row.result, "Incorrect finding");
+}
+console.log("Absent infection, missing evidence, uncertainty and explicit contrary findings passed.");

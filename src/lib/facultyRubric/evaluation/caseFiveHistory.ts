@@ -1,5 +1,5 @@
 import { access, allergy, cite, homeMedication, negativeScreen, turnsOf, uncertain, type Rule, type Turn } from "./historyTurns";
-import { spontaneousOrNightPain } from "./painHistory";
+import { spontaneousOrNightPain, supportsPainHistory } from "./painHistory";
 import type { FacultyEvaluationMessage as Message } from "./types";
 
 const cold = /\b(?:cold|iced?|icy|chilled|cool drinks?)\b/;
@@ -61,6 +61,12 @@ const history = new Map<string, Rule>([
 ]);
 
 export function caseFiveHistory(id: string, messages: Message[]) {
+  if (id === "C5-IG-009") {
+    const turn = turnsOf(messages).find(t => t.reply && t.questions.length > 0 &&
+      /\b(?:at night|in the night|overnight|nighttime|wakes? me)\b/.test(t.answer) &&
+      supportsPainHistory("elicited-spontaneous-nocturnal-pain", messages, [t.question], [t.reply.id]));
+    if (turn) return { evidence: cite(turn), rationale: "The patient confirmed unprovoked pain and disrupted sleep in response to the learner's questions." };
+  }
   const rule = history.get(id);
   if (!rule) return;
   return { rationale: rule.rationale, evidence: rule.select(turnsOf(messages)) ?? [] };

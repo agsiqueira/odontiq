@@ -6,7 +6,7 @@ export type Rule = { rationale: string; select: (turns: Turn[]) => Message[] | u
 
 const normalize = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
 const sentences = (s: string) => s.split(/(?<=[.!?;])\s+/);
-const inquiry = /^(?:(?:and|also|so|please)[, ]+)*(?:what|where|which|when|will|how|any|do|does|did|is|are|was|were|has|have|had|can|could|would|tell me|describe)\b/;
+const inquiry = /^(?:(?:and|also|so|please)[, ]+)*(?:what|where|which|when|will|how|any|do|does|did|is|are|was|were|has|have|had|can|could|would|tell me|describe|show me|point to|ever|rate)\b/;
 const advice = /\b(?:if you develop|return if|come back if|if you (?:notice|have)|do you know|i recommend|you should|we should|would you like me|let's|seek care|call us|did i ask|have i asked|did we discuss)\b/;
 const aboutSomeoneElse = /\b(?:your (?:mother|father|child|partner|spouse|brother|sister)|family history)\b/;
 
@@ -36,7 +36,7 @@ export function first(turns: Turn[], predicate: (q: string, turn: Turn) => boole
 export function allergy(turns: Turn[]) {
   const direct = first(turns, q =>
     /\b(?:medications?|medicines?|drugs?|meds|antibiotics?|penicillin|amoxicillin|ampicillin)\b/.test(q) &&
-    /\b(?:allerg(?:ies|y|ic)|reactions?|hives|anaphylaxis)\b/.test(q) &&
+    /\b(?:allerg(?:ies|y|ic)|react(?:ed|ions?)?|hives|anaphylaxis)\b/.test(q) &&
     !/\b(?:for (?:your )?allergies|allergy (?:medicine|medication)|seasonal|pollen|food|latex|family|treat)\b/.test(q));
   if (direct) return direct;
   const broad = turns.find(t => t.reply && t.questions.length &&
@@ -47,7 +47,7 @@ export function allergy(turns: Turn[]) {
 export function access(turns: Turn[]) {
   return first(turns, q =>
     /\b(?:dental (?:care|visit|treatment|appointment|follow[- ]?up|clinic)|dentist|free clinic|dental services)\b/.test(q) &&
-    /\b(?:afford|pay for|access|able to|barriers?|transportation|trouble|difficulty|need a free clinic|can you|could you|can you get|can you make|would you be able)\b/.test(q) &&
+    /\b(?:afford|pay for|access|able to|barriers?|transportation|trouble|difficulty|need a free clinic|can you|could you|can you get|can you make|would you be able|(?:can|could|able to) (?:get (?:you )?in|see you|fit you in)|how (?:soon|quickly))\b/.test(q) &&
     !/\b(?:last|previous|ago|before|past|did you|were you|what did|do you know|can you tell me (?:when|who|what)|recommend|prefer|would you like)\b/.test(q) &&
     !/\b(?:can|could) you (?:describe|explain|name|tell|remember|ask|recommend|give)\b/.test(q));
 }
@@ -74,7 +74,7 @@ export const uncertain = /\b(?:unsure|not sure|maybe|possibly|do not (?:know|rec
 
 const breathing = /\b(?:breath(?:e|ing)|short(?:ness)? of breath|dyspnea)\b/;
 const swallowing = /\bswallow(?:ing)?\b/;
-export const airwayTopics = [breathing, swallowing, /\bvoice\b/, /\b(?:trismus|open\w* (?:my |your |the )?mouth)\b/];
+export const airwayTopics = [breathing, swallowing, /\bvoice\b/, /\b(?:trismus|open(?:ing)? wide|open\w* (?:my |your |the )?mouth)\b/];
 const screenTopics = [
   /\b(?:fevers?|feverish|temperature)\b/,
   /\b(?:swell(?:ing)?|swollen|puffiness)\b/,
@@ -89,16 +89,33 @@ export function negativeScreen(turns: Turn[], topics = screenTopics) {
   for (const t of turns) {
     if (!t.reply) continue;
     const questions = t.questions.filter(q => !/\b(?:if|return|would you|know|medications?|for a fever|check your|watch for|seek)\b/.test(q));
+    // Apply collective replies only when every question has the same
+    // polarity. Positive ability and negative symptom questions may coexist
+    // only with an explicit, unambiguous explanation ("no trouble ...").
+    const allSymptoms = questions.length > 0 && questions.every(q =>
+      !explicitDenial.test(q) && !/\b(?:can you|able to|normal|fine|without|as usual|no longer)\b/.test(q) &&
+      (problem.test(q) || /\b(?:swelling|fever|chills?|pus|drainage|drooling|voice change)\b/.test(q)));
+    const groupDenial = allSymptoms && /^(?:no(?:pe)?(?: to (?:both|all)|,? (?:all normal|none of (?:those|these)))?|none of (?:those|these))[.!]?$/.test(t.answer);
+    const noTrouble = /^(?:yes,? )?no (?:trouble|difficulty|problems?) (?:with )?(?:any of )?(?:that|those|these)(?: and my voice is normal)?[.!]?$/.test(t.answer);
     const clauses = t.answer.split(/[.!?;]|\b(?:but|although|however|except|yet)\b|(?:,|\band\b)\s+(?=(?:i|my|there|it|now|some)\b)/);
     for (const topic of topics) {
       const airway = airwayTopics.includes(topic);
       const asked = questions.some(q => topic.test(q));
+      if (asked && (groupDenial || (noTrouble && airway)) &&
+          (!airway || noTrouble || questions.some(q => topic.test(q) && problem.test(q)))) {
+        if (!evidence.has(topic)) evidence.set(topic, t);
+        continue;
+      }
       const mentions = clauses.filter(a => topic.test(a));
       // Do not borrow a denial from a different clause, ignore a later
       // correction, or resolve a mixed yes/no question on the patient's behalf.
       if (mentions.length) {
         const denied = mentions.every(a => {
           if (uncertain.test(a) || /\b(?:except|still|some|a little|a bit|do have|started|worse|developed|mild|severe|a swollen|can't|cannot|unable|not able|not normal(?:ly)?|not (?:okay|fine|well)|not (?:breathing|swallowing))\b/.test(a)) return false;
+          if (airway && /\b(?:can|able to) breathe and swallow (?:water|fluids|liquids)\b/.test(a) &&
+              !problem.test(a) && !/\b(?:but|only|barely|with pain|painfully|sometimes)\b/.test(a)) return true;
+          if (topic === airwayTopics[3] && /\b(?:hurts? to open my mouth|opening my mouth hurts|painful to open my mouth)\b/.test(a) &&
+              /\bbut i can(?: open (?:it|my mouth))?[.!]?$/.test(t.answer)) return true;
           if (topic === swallowing && /\bi (?:can|am able to) swallow (?:liquids|water|fluids)\b/.test(a) &&
               !/\b(?:only|trouble|difficulty|pain|hard|barely|sometimes)\b/.test(a)) return true;
           if (airway && /\b(?:normal(?:ly)?|fine|easily|well|okay|ok|without (?:difficulty|trouble|problems?))\b/.test(a)) return true;

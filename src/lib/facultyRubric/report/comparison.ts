@@ -22,6 +22,13 @@ export type FacultyComparisonRow = {
 
 export type FacultyComparisonSection = { title: string; rows: FacultyComparisonRow[] };
 
+// These criteria ask whether the learner recognized an absence. Their
+// authored boolean describes the case finding, not the learner's action.
+export function isAbsentInfectionRecognition(criterion: FacultyRubricCriterion) {
+  return criterion.name === "recognized-no-current-abscess-or-systemic-infection" &&
+    criterion.evaluationMode === "clinical-statement" && criterion.expectedValue === false;
+}
+
 export function buildFacultyComparisonSections(
   caseId: string,
   evaluations: FacultyCriterionEvaluation[],
@@ -55,6 +62,19 @@ export function buildFacultyComparisonRow(
       student: "Not applicable",
       result: "Not applicable",
       evidence: [],
+    };
+  }
+  if (isAbsentInfectionRecognition(criterion)) {
+    const contrary = evaluation.observedValue === true;
+    const recognized = evaluation.status === "met" && !contrary;
+    const uncertain = evaluation.status === "uncertain";
+    return {
+      criterionId: criterion.id,
+      itemName: criterion.reportLabel ?? criterion.title,
+      expected: "Yes",
+      student: uncertain ? "Uncertain" : recognized ? "Yes" : "No",
+      result: uncertain ? "Uncertain" : contrary ? "Incorrect finding" : recognized ? "Met" : "Missed",
+      evidence: evaluation.evidence.map(item => item.excerpt ?? item.eventId ?? item.source),
     };
   }
   const expected = evaluation.expectedValue ?? getAuthoredExpectedValue(criterion);
