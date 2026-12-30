@@ -13,6 +13,7 @@ import { mergeFacultyCriterionEvaluations } from "./merge";
 import {
   buildFacultyConversationExchanges,
   buildFacultySemanticEvaluationUserPrompt,
+  buildFacultyRetryPrompt,
   FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT,
 } from "./semanticPrompt";
 import {
@@ -119,10 +120,13 @@ export async function evaluateSemanticFacultyCriteria({
   for (const [batchIndex, batch] of chunkCriteria(candidateCriteria, batchSize).entries()) {
     let malformed = 0;
     const request = async (criteria: FacultyRubricCriterion[], attempt: 1 | 2 | "left" | "right") => {
+      // Transport failures keep the ordinary request. Only malformed
+      // responses use the shorter prompt on correction or split attempts.
+      const retry = malformed > 0 ? buildFacultyRetryPrompt(normalizedInput, criteria) : undefined;
       let response;
       try {
         response = await textGenerator({
-          systemPrompt: attempt === 1
+          systemPrompt: !retry
             ? FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT
             : FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT +
               '\n\nCORRECTION: The prior response could not be parsed. Return one complete JSON object with a results array. Use only the current criterion IDs, one short exact excerpt per finding and one sentence for each rationale. Omit not-met items. When no findings qualify, return {"results":[]}. No Markdown, commentary or trailing text.',
@@ -130,7 +134,7 @@ export async function evaluateSemanticFacultyCriteria({
           maxTokens: semanticMaxTokens,
           messages: [{
             role: "user",
-            content: buildFacultySemanticEvaluationUserPrompt({
+            content: retry?.content ?? buildFacultySemanticEvaluationUserPrompt({
               caseId: rubric.caseId, criteria, input: normalizedInput,
             }),
           }],
@@ -141,12 +145,11 @@ export async function evaluateSemanticFacultyCriteria({
       const parsed = parseAndValidateAiFacultyEvaluationResponse({
         text: response.text,
         requestedCriterionIds: criteria.map(c => c.id),
-        messages: normalizedInput.messages,
+        messages: retry?.transcript ?? normalizedInput.messages,
       });
-      const split = typeof attempt === "string";
       const brokenItem = parsed.issues.some(issue =>
         issue.code === "invalid-ai-result-shape" || issue.code === "duplicate-ai-criterion-id");
-      if (!parsed.success || brokenItem || (split && parsed.issues.length)) {
+      if (!parsed.success || brokenItem || (retry && parsed.issues.length)) {
         malformed++;
         // Never log prompts, learner/patient text, provider bodies, or IDs
         // returned by the model. Keep only bounded diagnostic fields.
@@ -165,7 +168,12 @@ export async function evaluateSemanticFacultyCriteria({
           rejected: parsed.issues.map(issue => issue.code),
         });
       }
-      return parsed;
+      if (!retry) return parsed;
+      const results = parsed.results.map(retry.restore);
+      console.info("Faculty grading retry validated", JSON.stringify({
+        caseId: rubric.caseId, batch: batchIndex + 1, attempt, count: criteria.length,
+      }));
+      return { ...parsed, results };
     };
 
     let parseResult;
