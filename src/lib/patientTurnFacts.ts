@@ -8,6 +8,13 @@ export function requiredFactsForTurn(
   studentMessage: string,
   canonicalFacts: PatientDisclosureState["allowedThisTurn"] = [],
 ): PatientDisclosureState["allowedThisTurn"] {
+  if (disclosureState.focusedRequest) {
+    return [...disclosureState.allowedThisTurn, ...(disclosureState.unansweredTopics ?? [])];
+  }
+  // Do not turn an avoidance plan into an inquiry about medications.
+  if (["medication_plan", "disposition_plan", "treatment_plan"].includes(disclosureState.providerMessageIntent)
+    && !disclosureState.allowedThisTurn.length && !disclosureState.unansweredTopics?.length
+    && !studentMessage.includes("?") && /\b(?:we|i) (?:will|should|plan to) (?:avoid|not (?:use|give|recommend))\b/i.test(studentMessage)) return [];
   studentMessage = patientRequestedText(studentMessage);
   // The shared contract checks background completeness. Clinical keyword checks
   // must not require tooth location or symptom duration for background questions.
@@ -19,6 +26,7 @@ export function requiredFactsForTurn(
   const case1ProtectedIds = new Set([
     "c1.fever", "c1.chills", "c1.dysphagia", "c1.liquids", "c1.dyspnea", "c1.voice", "c1.drooling", "c1.biting",
     "c1.location", "c1.duration", "c1.onset-uncertain", "c1.initial-severity", "c1.severity",
+    "c1.noisy-breathing", "c1.tongue", "c1.swelling-progression",
     "c1.airway-duration", "c1.swelling-location", "c1.upright-breathing", "c1.dyspnea-supine",
     "c1.home-temperature", "c1.chest-pain", "c1.diabetes", "c1.hypertension", "c1.metformin",
     "c1.lisinopril", "c1.nkda", "c1.ibuprofen", "c1.opioid", "c1.smoking", "c1.alcohol",
@@ -70,7 +78,9 @@ export function requiredFactsForTurn(
   const namedInProposal = case3ConsentResponse("case-03", studentMessage)
     && visible.some(f => f.id === "c3.location")
     && !/\b(?:where|which tooth|what tooth|which side)\b/i.test(studentMessage);
-  const asksLocation = !namedInProposal && isPatientPainLocationQuestion(studentMessage);
+  const swellingOnly = disclosureState.allowedThisTurn.some(f => f.id === "c1.swelling-location")
+    && !/\b(?:pain|hurts?|tooth|teeth|molar|toothache)\b/i.test(studentMessage);
+  const asksLocation = !namedInProposal && !swellingOnly && isPatientPainLocationQuestion(studentMessage);
   const asksAllergies = /\b(?:allerg|penicillin|reaction)\b/i.test(studentMessage);
   const asksSmoking = /\b(?:smok|tobacco|cigarette)\b/i.test(studentMessage);
   const asksMedicalHistory = /\b(?:medical (?:history|conditions?)|health (?:history|conditions?|problems?)|ulcers?)\b/i.test(studentMessage);

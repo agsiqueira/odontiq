@@ -31,6 +31,8 @@ export function patientFactFallback(
   }
   const requiredIds = new Set(requiredFactsForTurn(disclosureState, studentMessage, canonicalFacts).map((fact) => fact.id));
   const fallbacks: Readonly<Record<string, string>> = {
+    "c1.pain": "It started as a dull toothache and got worse quickly, even with the over-the-counter medicine.",
+    "c2.thermal-history": "At first, hot and cold things made my tooth hurt. Now it hurts all the time.",
     "c1.fever": "I've felt feverish and hot.",
     "c1.chills": "I've had chills.",
     "c1.dysphagia": "It's very difficult to swallow.",
@@ -106,7 +108,10 @@ export function patientFactFallback(
     "c1.initial-severity": "At first, the pain was about three out of ten.",
     "c1.severity": "The pain is eight out of ten now.",
     "c1.airway-duration": "The swallowing trouble and shortness of breath when lying down started about twelve hours ago.",
-    "c1.swelling-location": "The swelling is on both sides under my jaw.",
+    "c1.swelling-location": "The swelling is on both sides under my jaw and under my tongue.",
+    "c1.swelling-progression": "The swelling has gotten worse quickly.",
+    "c1.noisy-breathing": "My breathing has started making a slight noise.",
+    "c1.tongue": "My tongue feels pushed up.",
     "c1.upright-breathing": "No, I am not short of breath while sitting upright.",
     "c1.dyspnea-supine": "Yes, I become short of breath and feel like I am choking when I lie flat.",
     "c1.home-temperature": "No, I did not measure my temperature at home, so I do not know an exact number.",

@@ -1,4 +1,4 @@
-import { focusedRequestFacts, completeClinicalRequests, isUnspecifiedFact } from "./patientClinicalRequests";
+import { asksToothPreference, focusedRequestFacts, completeClinicalRequests, isUnspecifiedFact } from "./patientClinicalRequests";
 import { patientRequestedText } from "./providerTurnScopes";
 import type { CaseData } from "../data/cases";
 import type { ConversationMessage } from "./conversationEngine";
@@ -355,9 +355,12 @@ export function buildPatientDisclosureState({
   const disclosedFactIds = inferDisclosedFactIds({ facts, conversation });
   const requestedMessage = patientRequestedText(latestStudentMessage);
   const latestClassification = classifyQuestion(requestedMessage);
-  const backgroundTurn = interpretBackgroundTurn(requestedMessage, conversation, facts);
   const priorQuestion = [...conversation].reverse().find(m => m.role === "student")?.text ?? "";
-  const focused = focusedRequestFacts(requestedMessage, priorQuestion, caseData.metadata.id, facts);
+  const toothGoal = asksToothPreference(latestStudentMessage, priorQuestion)
+    ? facts.find(f => f.id.endsWith(".goal") && f.questionIntents.includes("patient_goal"))
+    : undefined;
+  const backgroundTurn = toothGoal ? undefined : interpretBackgroundTurn(requestedMessage, conversation, facts);
+  const focused = toothGoal ? [toothGoal] : focusedRequestFacts(requestedMessage, priorQuestion, caseData.metadata.id, facts);
   const initialFacts = focused ?? selectAllowedFacts({
     caseId: caseData.metadata.id,
     facts,
