@@ -1,3 +1,4 @@
+import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
 import type { FacultyRubricCriterion } from "../types";
 import type {
   FacultyEvaluationEvent,
@@ -107,15 +108,7 @@ export function buildFacultySemanticEvaluationUserPrompt({
       task:
         "Evaluate only the requested odontIQ faculty rubric criteria against the supplied learner/patient evidence.",
       caseId,
-      requestedCriteria: criteria.map((criterion) => ({
-        id: criterion.id,
-        title: criterion.title,
-        description: criterion.description,
-        evaluationMode: criterion.evaluationMode,
-        expectedValue: criterion.expectedValue,
-        acceptedConcepts: criterion.acceptedConcepts ?? [],
-        reportLabel: criterion.reportLabel,
-      })),
+      requestedCriteria: criteria.map(serializeCriterion),
       learnerMessages: learnerMessages.map(serializeMessage),
       contextualPatientMessages: patientMessages.map(serializeMessage),
       learnerPatientExchanges: exchanges.map((exchange) => ({
@@ -132,6 +125,68 @@ export function buildFacultySemanticEvaluationUserPrompt({
     null,
     2,
   );
+}
+
+function serializeCriterion(criterion: FacultyRubricCriterion) {
+  return {
+    id: criterion.id,
+    title: criterion.title,
+    description: criterion.description,
+    evaluationMode: criterion.evaluationMode,
+    expectedValue: criterion.expectedValue,
+    acceptedConcepts: criterion.acceptedConcepts ?? [],
+    reportLabel: criterion.reportLabel,
+  };
+}
+
+// A malformed response can be retried with the same evidence shown once
+// in transcript order. The alias table is local to this request. Only
+// validated reference arrays are translated, never quotations or other text.
+export function buildFacultyRetryPrompt(
+  input: FacultyEvaluationInput,
+  criteria: FacultyRubricCriterion[],
+) {
+  const originalIds = new Set(input.messages.map(m => m.id));
+  const references = new Map<string, string>();
+  const seen = new Set<string>();
+  const transcript = input.messages
+    .filter(m => m.role === "student" || m.role === "patient")
+    .map(({ id, role, content }, index) => {
+      if (seen.has(id)) throw new Error("Ambiguous grading retry reference");
+      seen.add(id);
+      let alias = "m" + index;
+      while (originalIds.has(alias) && alias !== id) alias = "_" + alias;
+      references.set(alias, id);
+      return { id: alias, role, content };
+    });
+  const content = JSON.stringify({
+    task: "Evaluate only the requested criteria. Use the transcript in order, including context for follow-up questions.",
+    caseId: input.caseId,
+    requestedCriteria: criteria.map(serializeCriterion),
+    transcript,
+    // These two lifecycle events repeat the transcript, including its
+    // original message IDs. Keep the examination and other workflow events.
+    encounterEvents: getEligibleEncounterEvents(input)
+      .filter(e => e.type !== "student_message_sent" && e.type !== "patient_response_generated")
+      .map(serializeEvent),
+    outputContract:
+      'Return one complete JSON object with a results array. Use only the short message IDs shown here, in the correct speaker fields. Cite the fewest messages sufficient to support each finding. Use one short exact excerpt and one brief rationale without IDs. Omit absent items. If none qualify, return {"results":[]}.',
+  });
+
+  function original(alias: string) {
+    const id = references.get(alias);
+    if (!id) throw new Error("Unknown grading retry reference");
+    return id;
+  }
+
+  function restore(result: AiFacultyCriterionEvaluation): AiFacultyCriterionEvaluation {
+    return {
+      ...result,
+      learnerEvidenceMessageIds: result.learnerEvidenceMessageIds.map(original),
+      contextualPatientMessageIds: result.contextualPatientMessageIds.map(original),
+    };
+  }
+  return { content, transcript, restore };
 }
 
 export function buildFacultyConversationExchanges(

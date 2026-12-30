@@ -1,0 +1,122 @@
+// No live accounts or provider. Exercise the wire format through the real grading path.
+import assert from "node:assert/strict";
+import path from "node:path";
+import { createJiti } from "jiti";
+const load = createJiti(import.meta.url, {
+  alias: { "@": path.resolve("src"), "server-only": path.resolve("node_modules/server-only/empty.js") },
+});
+const root = "../src/lib/facultyRubric/evaluation/";
+const { evaluateSemanticFacultyCriteria } = load(root + "semantic.ts");
+const { buildFacultyRetryPrompt } = load(root + "semanticPrompt.ts");
+
+const messages = [
+  { role: "system", id: "hidden-1", content: "system-only" },
+  { role: "student", id: "student-original-1", content: "Do cold drinks hurt?" },
+  { role: "patient", id: "patient-original-1", content: "Cold drinks hurt a lot." },
+  { role: "mentor", id: "hidden-2", content: "mentor-only" },
+  { role: "student", id: "student-original-2", content: "What happened next?" },
+  { role: "patient", id: "patient-original-2", content: "I called my dentist." },
+];
+const eligible = messages.filter(m => m.role === "student" || m.role === "patient");
+const exam = { id: "event-1", type: "examination_viewed", metadata: { examinationId: "image-1" } };
+const input = {
+  caseId: "case-05", messages, coveredChecklistItems: [],
+  events: [
+    exam,
+    { id: "event-2", type: "student_message_sent", metadata: { text: eligible[0].content, messageId: eligible[0].id } },
+    { id: "event-3", type: "patient_response_generated", metadata: { text: eligible[1].content, messageId: eligible[1].id } },
+  ],
+};
+const snapshot = JSON.stringify(input);
+const target = "C5-IG-003";
+const empty = '{"results":[]}';
+const fail = '{"results":[';
+const claim = (q, p) => ({
+  criterionId: target, status: "met", confidence: 0.96,
+  learnerEvidenceMessageIds: [q.id], contextualPatientMessageIds: [p.id],
+  evidenceExcerpts: [q.content], rationale: "A cold trigger was investigated.",
+});
+function checkRecovered(result) {
+  const found = result.mergedEvaluations.filter(e => e.criterionId === target);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].status, "met");
+  assert.deepEqual(found[0].evidence.map(e => [e.messageId, e.excerpt]), eligible.slice(0, 2).map(m => [m.id, m.content]));
+}
+async function exercise(respond, batchSize = 4) {
+  const calls = [];
+  const result = await evaluateSemanticFacultyCriteria({
+    input, batchSize,
+    generateText: async request => {
+      const wire = request.messages[0].content;
+      const prompt = JSON.parse(wire);
+      const ids = prompt.requestedCriteria.map(c => c.id);
+      if (!ids.includes(target)) return { text: empty };
+      calls.push(prompt);
+      if (prompt.transcript) {
+        assert(wire.length < JSON.stringify(calls[0]).length);
+        assert.deepEqual(prompt.transcript.map(m => [m.role, m.content]), eligible.map(m => [m.role, m.content]));
+        assert.equal(new Set(prompt.transcript.map(m => m.id)).size, eligible.length);
+        assert.deepEqual(prompt.encounterEvents, [exam]);
+        assert(!prompt.learnerMessages && !prompt.learnerPatientExchanges && !prompt.contextualPatientMessages);
+        for (const m of messages) assert(!wire.includes(m.id));
+        for (const m of eligible) assert.equal(wire.split(m.content).length, 2);
+        assert(!wire.includes("mentor-only") && !wire.includes("system-only"));
+        for (const c of prompt.requestedCriteria) assert.deepEqual(c, calls[0].requestedCriteria.find(x => x.id === c.id));
+      } else {
+        assert.equal(prompt.learnerMessages[0].id, eligible[0].id);
+        assert.equal(prompt.contextualPatientMessages[0].id, eligible[1].id);
+        assert.equal(prompt.learnerPatientExchanges.length, 2);
+      }
+      return { text: respond(prompt, calls.length) };
+    },
+  });
+  assert.equal(JSON.stringify(input), snapshot);
+  return { calls, result };
+}
+const first = await exercise(() => JSON.stringify({ results: [claim(...eligible)] }));
+assert.equal(first.calls.length, 1);
+checkRecovered(first.result);
+for (const broken of [1, 2]) {
+  const { calls, result } = await exercise((prompt, n) =>
+    n <= broken ? fail : JSON.stringify({ results: [claim(...prompt.transcript)] }));
+  assert.equal(calls.length, broken + 1);
+  assert.equal(calls.filter(c => c.transcript).length, broken);
+  if (broken === 2) assert(calls[2].requestedCriteria.length < calls[1].requestedCriteria.length);
+  checkRecovered(result);
+}
+const network = await exercise((prompt, n) => {
+  if (n === 1) throw new Error("transient failure");
+  assert(!prompt.transcript);
+  return empty;
+});
+assert.equal(network.calls.length, 2);
+const validEmpty = await exercise((_, n) => n === 1 ? fail : empty);
+assert(!validEmpty.result.semanticEvaluations.some(e => e.criterionId === target));
+
+// An invalid reference must not silently turn a correction into an empty result.
+for (const mutate of [
+  r => { r.learnerEvidenceMessageIds = ["unknown"]; },
+  r => { r.learnerEvidenceMessageIds = [eligible[0].id]; },
+  r => { r.learnerEvidenceMessageIds = r.contextualPatientMessageIds; },
+  r => { r.contextualPatientMessageIds = r.learnerEvidenceMessageIds; },
+  r => { r.evidenceExcerpts = ["mentor-only"]; },
+  r => { r.criterionId = "C5-IG-001"; },
+]) {
+  let count = 0;
+  await assert.rejects(exercise((prompt, n) => {
+    count++;
+    if (n === 1) return fail;
+    const finding = claim(...prompt.transcript);
+    mutate(finding);
+    return JSON.stringify({ results: [finding] });
+  }, 1), /semantic_batch_\d+_invalid_top_level_response/);
+  assert.equal(count, 2);
+}
+const mixed = { ...input, messages: [{ ...eligible[0], id: "m1" }, { ...eligible[1], id: "m0" }] };
+const compact = buildFacultyRetryPrompt(mixed, []);
+assert(compact.transcript.every(m => !["m0", "m1"].includes(m.id)));
+const restored = compact.restore(claim(...compact.transcript));
+assert.deepEqual(restored.learnerEvidenceMessageIds, ["m1"]);
+assert.deepEqual(restored.contextualPatientMessageIds, ["m0"]);
+assert.throws(() => buildFacultyRetryPrompt({ ...input, messages: [eligible[0], eligible[0]] }, []), /Ambiguous/);
+console.log("Compact retries, split recovery, evidence restoration, invalid references and unchanged first requests passed.");
