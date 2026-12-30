@@ -21,6 +21,7 @@ export type AiFacultyCriterionEvaluationParseResult =
     }
   | {
       success: false;
+      formatError: "empty" | "invalid-json" | "top-level-array" | "missing-results-array";
       issues: FacultyCriterionEvaluationValidationIssue[];
     };
 
@@ -43,6 +44,10 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   if (!isAiResponseShape(parsed)) {
     return {
       success: false,
+      formatError: !text.trim() ? "empty"
+        : parsed === undefined ? "invalid-json"
+        : Array.isArray(parsed) ? "top-level-array"
+        : "missing-results-array",
       issues: [
         {
           code: "invalid-ai-response-shape",

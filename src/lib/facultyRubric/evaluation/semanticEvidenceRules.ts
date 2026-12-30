@@ -1,3 +1,4 @@
+import { supportsSpecificCriterion } from "./criterionEvidence";
 import { statesAction } from "./learnerActions";
 import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
 import type { FacultyEvaluationMessage } from "./types";
@@ -189,7 +190,8 @@ export function validateExplicitLearnerEvidence({
   messages,
 }: {
   criterion: FacultyRubricCriterion;
-  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds">;
+  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds"> &
+    Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
   const messagesById = new Map(messages.map((message) => [message.id, message]));
@@ -211,6 +213,15 @@ export function validateExplicitLearnerEvidence({
   );
   if (specificLearnerMessages.length === 0) {
     return { valid: false, reason: "generic-learner-evidence" } as const;
+  }
+
+  const supported = supportsSpecificCriterion(
+    criterion.name, messages, specificLearnerMessages, result.contextualPatientMessageIds ?? [],
+  );
+  if (supported !== undefined) {
+    return supported
+      ? ({ valid: true } as const)
+      : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
   }
 
   if (specificLearnerMessages.some(message => statesAction(criterion, message.content))) {
