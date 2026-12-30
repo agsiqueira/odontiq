@@ -1,4 +1,4 @@
-import { caseFiveHistory } from "./caseFiveHistory";
+import { historyEvidence } from "./historyEvidence";
 import { supportsSpecificCriterion } from "./criterionEvidence";
 import { statesAction } from "./learnerActions";
 import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
@@ -102,7 +102,7 @@ function matchesHistory(
   messages: FacultyEvaluationMessage[],
   result: { learnerEvidenceMessageIds: string[]; contextualPatientMessageIds?: string[] },
 ) {
-  const match = id && caseFiveHistory(id, messages);
+  const match = id && historyEvidence(id, messages);
   if (!match) return undefined;
   return match.evidence.length > 0 && match.evidence.every(m =>
     m.role === "student" ? result.learnerEvidenceMessageIds.includes(m.id)
@@ -121,15 +121,11 @@ export function validateTargetedSemanticEvidence({
     Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
-  const history = matchesHistory(criterionId, messages, result);
+  // Standalone question checks can be called before a patient has replied.
+  // The full evaluation also validates the exchange in validateExplicitLearnerEvidence.
+  const history = criterionId?.startsWith("C5-") || messages.some(m => m.role === "patient")
+    ? matchesHistory(criterionId, messages, result) : undefined;
   if (history !== undefined) return { applicable: true, valid: history } as const;
-  if (criterionId === "C2-IG-002") {
-    return {
-      applicable: true,
-      valid: validatesEstablishedPenicillinAllergyStatus(result, messages),
-    } as const;
-  }
-
   const ruleById = criterionId
     ? semanticEvidenceRules.find((item) => item.criterionIds?.includes(criterionId))
     : undefined;
@@ -147,47 +143,6 @@ export function validateTargetedSemanticEvidence({
     );
   });
   return { applicable: true, valid } as const;
-}
-
-const penicillinClassPattern =
-  /\b(?:penicillin(?:-class)?|amoxicillin|ampicillin|augmentin|amoxicillin[- ]clavulanate)\b/i;
-const explicitPenicillinStatusPattern =
-  /\b(?:penicillin(?:-class)?|amoxicillin|ampicillin|augmentin|amoxicillin[- ]clavulanate)\b.{0,55}\b(?:allerg|reaction|tolerat)|\b(?:allerg|reaction|tolerat)\w*\b.{0,55}\b(?:penicillin(?:-class)?|amoxicillin|ampicillin|augmentin|amoxicillin[- ]clavulanate)\b/i;
-const generalMedicationAllergyPattern =
-  /\b(?:medication|medicine|drug|prescription)\s+(?:or\s+drug\s+)?allerg(?:y|ies|ic)\b|\ballerg(?:y|ies|ic)\b.{0,25}\b(?:medication|medicine|drug|prescription)\b/i;
-
-function validatesEstablishedPenicillinAllergyStatus(
-  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds"> &
-    Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>,
-  messages: FacultyEvaluationMessage[],
-) {
-  const learnerIds = new Set(result.learnerEvidenceMessageIds);
-  const patientIds = new Set(result.contextualPatientMessageIds ?? []);
-
-  return messages.some((message, learnerIndex) => {
-    const isPenicillinClassInquiry = penicillinClassPattern.test(message.content);
-    const isGeneralMedicationAllergyInquiry =
-      generalMedicationAllergyPattern.test(message.content);
-    if (
-      message.role !== "student" ||
-      !learnerIds.has(message.id) ||
-      !(isPenicillinClassInquiry || isGeneralMedicationAllergyInquiry)
-    ) {
-      return false;
-    }
-
-    const response = messages
-      .slice(learnerIndex + 1)
-      .find((candidate) => candidate.role === "student" || candidate.role === "patient");
-
-    return Boolean(
-      response?.role === "patient" &&
-        patientIds.has(response.id) &&
-        response.content.trim().length > 0 &&
-        (isPenicillinClassInquiry ||
-          explicitPenicillinStatusPattern.test(response.content)),
-    );
-  });
 }
 
 const rejectedGenericLearnerPatterns = [
