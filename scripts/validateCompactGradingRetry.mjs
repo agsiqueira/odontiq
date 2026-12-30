@@ -255,9 +255,10 @@ const { finalizeMissingSupportedCriteria } = load(root + "finalization.ts");
 async function checkUncertainty(id, text, expected, citations = ["S1"], status = "uncertain") {
   const rubric = facultyRubrics.find(r => r.criteria.some(c => c.id === id));
   const criterion = rubric.criteria.find(c => c.id === id);
+  const opening = Array.isArray(text) ? text : [text, "I have a fever."];
   const conversation = Array.from({ length: 16 }, (_, i) => ({
     id: "turn-" + i, role: i % 2 ? "patient" : "student",
-    content: i === 0 ? text : i === 1 ? "I have a fever." : i % 2 ? "No." : "Anything else?",
+    content: opening[i] ?? (i % 2 ? "No." : "Anything else?"),
   }));
   let requested = 0;
   const result = await evaluateSemanticFacultyCriteria({
@@ -326,3 +327,20 @@ await checkUncertainty("C1-MP-011", "We might need to extract the tooth.", "unce
 await checkUncertainty("C2-EX-007", "The CT shows no deep space involvement.", "not-met");
 await checkUncertainty("C2-EX-007", "The scan may show cellulitis.", "uncertain");
 console.log("Diagnosis, source control and imaging evidence checks passed.");
+
+// Partial imaging or history evidence may warrant review. Combining
+// unrelated statements must not create an uncertainty flag.
+await checkUncertainty("C2-EX-007", "You have facial cellulitis.", "not-met");
+await checkUncertainty("C2-EX-007", [
+  "This looks like cellulitis from a tooth infection.", "What did you find?",
+  "The scan shows no deep space involvement.",
+], "not-met", ["S1", "S2"]);
+await checkUncertainty("C2-EX-007", "The CT report is back. It suggests an abscess.", "uncertain");
+await checkUncertainty("C2-EX-007", "Imaging suggests a fluid collection.", "uncertain");
+await checkUncertainty("C3-IG-004", "I would like to drain the abscess. Is that okay?", "not-met");
+await checkUncertainty("C3-IG-004", "How long has the pain been present?", "not-met");
+await checkUncertainty("C3-IG-004", "What happens when the cold water is gone?", "uncertain");
+await checkUncertainty("C3-IG-004", [
+  "Does ice water hurt?", "Yes, it does.", "Does it last long?",
+], "uncertain", ["S2"]);
+console.log("CT and lingering cold pain uncertainty checks passed.");

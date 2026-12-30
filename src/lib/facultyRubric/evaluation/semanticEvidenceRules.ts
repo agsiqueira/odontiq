@@ -1,3 +1,4 @@
+import { turnsOf } from "./historyTurns";
 import { statementEvidence } from "./statementEvidence";
 import { historyEvidence } from "./historyEvidence";
 import { supportsSpecificCriterion } from "./criterionEvidence";
@@ -405,10 +406,29 @@ export function assessUncertainEvidence(
       // Looking for a source is distinct from arranging treatment of it.
       related = mentions(/\b(?:source control|drain\w*|extract\w*|root canal|endodont\w*|definitive (?:care|treatment)|dental (?:care|treatment)|(?:treat|remove|address|control|eliminate|manage) (?:the |your )?(?:source|cause|tooth|infected tooth))\b/i);
       break;
-    case "recognized-ct-abscess-cellulitis":
-      // An observation about deep spaces alone belongs to a different item.
-      related = mentions(/\b(?:abscess\w*|cellulitis|fluid collection|phlegmon|purulent collection)\b/i);
+    case "recognized-ct-abscess-cellulitis": {
+      // A diagnosis and a separate comment on deep spaces do not show
+      // that the learner interpreted either finding on the scan.
+      const image = /\b(?:ct|scan|imaging|tomography|radiolog\w*)\b/i;
+      const finding = /\b(?:abscess\w*|cellulitis|fluid collection|phlegmon|purulent collection)\b/i;
+      const lines = cited.flatMap(m => m.content.split(/(?<=[.!?;])\s+/));
+      related = lines.some((s, i) => finding.test(s) &&
+        (image.test(s) || (i > 0 && image.test(lines[i - 1]) &&
+          /^(?:it|this|the report|the images?) (?:also )?(?:shows?|suggests?|reveals?|indicates?)\b/i.test(s))));
       break;
+    }
+    case "asked-about-lingering-cold-pain": {
+      // A brief duration follow-up may depend on the previous exchange.
+      // A request for consent to a procedure supplies neither kind of evidence.
+      const cold = /\b(?:cold|iced?|icy|chilled|cool drinks?|thermal)\b/;
+      const duration = /\b(?:linger\w*|persist\w*|lasts?|how long|go away|stop\w*|continue\w*|right away|immediately|still hurt\w*)\b/;
+      const turns = turnsOf(messages);
+      related = turns.some((t, i) => result.learnerEvidenceMessageIds.includes(t.question.id) &&
+        t.questions.some(q => cold.test(q) ||
+          (duration.test(q) && i > 0 && (turns[i - 1].questions.some(prev => cold.test(prev)) ||
+            cold.test(turns[i - 1].answer)))));
+      break;
+    }
     case "recognized-cold-negative":
       related = mentions(/\b(?:cold|ice|thermal|temperature|vitality|sensibility)\b/i);
       break;
