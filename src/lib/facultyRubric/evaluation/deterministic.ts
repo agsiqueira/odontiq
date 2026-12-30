@@ -1,4 +1,4 @@
-import { caseFiveHistory } from "./caseFiveHistory";
+import { historyEvidence } from "./historyEvidence";
 import { painHistoryExchange } from "./painHistory";
 import { facultyRubrics } from "../caseRubrics";
 import type { FacultyRubricCriterion } from "../types";
@@ -132,7 +132,7 @@ function evaluateCriterionDeterministically({
     return undefined;
   }
 
-  const history = caseFiveHistory(criterion.id, messages);
+  const history = historyEvidence(criterion.id, messages);
   if (history?.evidence.length && criterion.expectation === "required") {
     return createDeterministicEvaluation({
       caseId, criterion, status: "met", confidence: 0.95,
