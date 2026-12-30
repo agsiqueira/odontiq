@@ -154,3 +154,36 @@ for (const [caseId, lines, expected, withheld] of [
   assert.deepEqual(scores[0], scores[1]);
 }
 console.log(count, "direct evidence checks across", ids.size, "rubric items and four paired scoring scenarios passed.");
+
+// The three reviewed interpretations must survive final scoring. Exercise
+// both the positive and the corresponding withheld point with no model help.
+const reviewedExamples = [
+  ["case-01", "I'm concerned about Ludwig's angina.", { "C1-CI-003": 1 }],
+  ["case-01", "I am not concerned about Ludwig's angina.", { "C1-CI-003": 0 }],
+  ["case-02", "This looks like cellulitis from a tooth infection with systemic symptoms.",
+    { "C2-CF-005": 1, "C2-CI-002": 0 }],
+  ["case-02", complete, { "C2-CF-005": 1, "C2-CI-002": 1 }],
+  ["case-04", "Let's arrange urgent dental care at a sliding-scale clinic to discuss a root canal or extraction. What would you prefer?",
+    { "C4-MP-001": 1, "C4-MP-003": 0 }],
+  ["case-04", "Please see a dentist today. I recommend a root canal.",
+    { "C4-MP-001": 1, "C4-MP-003": 1 }],
+];
+for (const [caseId, text, expected] of reviewedExamples) {
+  const messages = transcript(["What brings you in?", "My tooth hurts.", text]);
+  const result = await evaluateSemanticFacultyCriteria({
+    input: input(caseId, messages),
+    generateText: async () => ({ text: JSON.stringify({ results: [] }) }),
+  });
+  const evaluations = finalizeMissingSupportedCriteria({
+    caseId, evaluations: result.mergedEvaluations, evaluatedAt: new Date().toISOString(),
+  });
+  const score = scoreFacultyRubricEvaluations({ caseId, evaluations });
+  for (const [id, points] of Object.entries(expected)) {
+    const item = score.criteria.find(c => c.criterionId === id);
+    assert.equal(item?.earnedPoints, points, id + " " + text);
+    assert.equal(item.status, points ? "met" : "not-met", id);
+    const evidence = evaluations.find(e => e.criterionId === id).evidence;
+    assert.deepEqual(evidence.map(e => e.messageId), points ? ["id-2"] : [], id);
+  }
+}
+console.log("All six reviewed grading examples passed with the expected points and citations.");
