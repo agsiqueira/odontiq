@@ -17,7 +17,7 @@ import {
 } from "@/lib/patientRoleGuard";
 import { generatePatientRoleSafeResponse } from "@/lib/patientRoleResponse";
 import { normalizeOuterPatientQuoteWrapper } from "@/lib/patientDialogue";
-import { patientImmediateResponse, planOnlyAcknowledgment } from "@/lib/patientImmediateResponse";
+import { patientImmediateReply, planOnlyAcknowledgment } from "@/lib/patientImmediateResponse";
 import { guardPatientPresentation } from "@/lib/patientInstructionLeakage";
 import { patientFactFallback } from "@/lib/patientFactFallback";
 import { validatePatientFinalResponse, assertPatientFinalResponse } from "@/lib/patientFinalResponse";
@@ -248,7 +248,7 @@ export async function POST(request: Request): Promise<Response> {
 
     provider = getAIProvider();
     const selectedProvider = provider;
-    const immediateResponse = patientImmediateResponse({
+    const { text: immediateResponse, restatesQuestion } = patientImmediateReply({
       caseId: payload.caseId,
       message: payload.message,
       disclosureState,
@@ -381,10 +381,10 @@ export async function POST(request: Request): Promise<Response> {
         })
       : generatedResponseText;
     const patientMessageId = crypto.randomUUID();
-    const classificationResult = !isPatientConversationClosure(payload.message) && !outputRejectedByLanguageBackstop && shouldClassifyPatientQuestions(
-      payload.caseId,
-      questionContext.state,
-    )
+    const classificationResult = !restatesQuestion
+      && !isPatientConversationClosure(payload.message)
+      && !outputRejectedByLanguageBackstop
+      && shouldClassifyPatientQuestions(payload.caseId, questionContext.state)
       ? await classifyPatientQuestionTrigger({
           provider: selectedProvider,
           caseId: payload.caseId,

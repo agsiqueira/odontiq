@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { patientImmediateResponse, planOnlyAcknowledgment } from "../src/lib/patientImmediateResponse";
+import { patientImmediateReply, patientImmediateResponse, planOnlyAcknowledgment } from "../src/lib/patientImmediateResponse";
 import { CASE_DATA, loadCase } from "../src/data/cases";
 import { buildPatientDisclosureState } from "../src/lib/patientDisclosure";
 import { requiredFactsForTurn } from "../src/lib/patientTurnFacts";
@@ -71,7 +71,7 @@ function checkConversationContext() {
     ] : [];
     const disclosureState = buildPatientDisclosureState({ caseData, latestStudentMessage: message, conversation });
     const priorPatientDialogue = answer ? [answer] : [];
-    const direct = patientImmediateResponse({ caseId, message, disclosureState, priorPatientDialogue });
+    const { text: direct, restatesQuestion } = patientImmediateReply({ caseId, message, disclosureState, priorPatientDialogue });
     const requiredFacts = requiredFactsForTurn(disclosureState, message, facts);
     const plan = planOnlyAcknowledgment({
       intent: disclosureState.providerMessageIntent, hasGovernedAnswer: !!direct, requiredFacts,
@@ -84,7 +84,7 @@ function checkConversationContext() {
       });
       assert(verdict.valid, message + " → " + text + " (" + verdict.reason + ")");
     }
-    return { text: text ?? "", direct, ids: requiredFacts.map(f => f.id), disclosureState };
+    return { text: text ?? "", direct, restatesQuestion, ids: requiredFacts.map(f => f.id), disclosureState };
   }
 
   for (const id of ["case-04", "case-05"]) {
@@ -147,8 +147,15 @@ function checkConversationContext() {
   assert.equal(inspect("case-03", "We will avoid ibuprofen because of your ulcers and arrange urgent follow-up with your dentist.").text, "Okay, thank you.");
   assert(inspect("case-03", "Does ibuprofen upset your stomach?").ids.includes("c3.ibuprofen"));
   const invitation = "What questions do you have?";
-  assert.match(inspect("case-02", invitation, "We need antibiotics.", "Okay. Will the antibiotic make the tooth better?").text, /antibiotic/i);
-  assert(!inspect("case-02", invitation).direct);
+  const prior = "Okay. Will the antibiotic make the tooth better?";
+  for (const prompt of [invitation, "We need to treat the source of the infection urgently. " + invitation]) {
+    const reply = inspect("case-02", prompt, "We need antibiotics.", prior);
+    assert.match(reply.text, /antibiotic/i);
+    assert.equal(reply.restatesQuestion, true, "A restored question must not trigger another scripted question");
+  }
+  const first = inspect("case-02", invitation);
+  assert(!first.direct && !first.restatesQuestion);
+  assert(!inspect("case-02", "Do you have a fever? " + invitation, "We need antibiotics.", prior).restatesQuestion);
 }
 
 async function run() {
