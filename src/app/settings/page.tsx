@@ -8,7 +8,6 @@ export default function SettingsPage() {
     <AppShell
       title="Settings"
       eyebrow="Account"
-      showSettings
       className="space-y-6"
     >
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-[var(--elevation-subtle)]">

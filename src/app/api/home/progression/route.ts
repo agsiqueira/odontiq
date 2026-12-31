@@ -5,5 +5,7 @@ export const runtime = "nodejs";
 
 export async function GET() {
   const user = await requireAppUser();
-  return Response.json(await homeProgressionService.getProgression(user.id));
+  return Response.json(await homeProgressionService.getProgression(user.id), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

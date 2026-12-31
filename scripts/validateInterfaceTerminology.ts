@@ -43,7 +43,7 @@ const terminologySource = await readFile(
 
 // Patient cards show progress without giving away the triage decision.
 // The learner report and underlying scoring terminology are checked below.
-assert.match(patientCardSource, /\{presentation\.statusLabel\}/);
+assert.match(patientCardSource, /\{statusLabels\[status\]\}/);
 assert.doesNotMatch(
   patientCardSource,
   /\b(?:urgency|getCaseUrgencyDisplayLabel|Urgent|Hospital Assessment|Emergency)\b/i,

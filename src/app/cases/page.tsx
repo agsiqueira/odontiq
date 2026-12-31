@@ -1,11 +1,5 @@
-import { AppShell } from "@/components/AppShell";
-import { CasesCarousel } from "@/components/CasesCarousel";
-import { CASES } from "@/lib/cases";
+import { redirect } from "next/navigation";
 
-export default function CasesPage() {
-  return (
-    <AppShell title="Patients" showSettings className="space-y-3">
-      <CasesCarousel cases={CASES} />
-    </AppShell>
-  );
+export default function Page() {
+  redirect("/home");
 }

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { CASE_DATA } from "../src/data/cases";
 import { buildLearnerReportPdfFilename } from "../src/lib/learnerReportPdf";
 
-const reportsDashboardSource = await readFile("src/app/reports/page.tsx", "utf8");
+const reportsDashboardSource = await readFile("src/components/PatientProfileCard.tsx", "utf8");
 const canonicalReportSource = await readFile(
   "src/components/CanonicalCaseReport.tsx",
   "utf8",
@@ -47,9 +47,10 @@ for (const caseData of CASE_DATA) {
 assert.match(caseSource, /openingStatement: caseData\.metadata\.chiefComplaint/);
 assert.match(patientCardSource, /openingStatement: patientCase\.openingStatement/);
 assert.match(patientCardSource, /caseLabel: getCaseDisplayLabel\(patientCase\.id\)/);
-assert.match(patientCardSource, /href: `\/encounter\/\$\{patientCase\.id\}`/);
-assert.match(reportsDashboardSource, /\{card\.patientCase\.openingStatement\}/);
-assert.doesNotMatch(reportsDashboardSource, /\{card\.patientCase\.title\}/);
+assert.match(patientCardSource, /`\/encounter\/\$\{patient\.caseId\}`/);
+assert.match(reportsDashboardSource, /\{card\.openingStatement\}/);
+assert.doesNotMatch(reportsDashboardSource, /\{card\.title\}/);
+assert.doesNotMatch(patientCardSource, /patientCase\.(?:title|urgency)|examinations/);
 assert.match(canonicalReportSource, /patientCase\.openingStatement/);
 assert.match(canonicalReportSource, /caseTitle=\{patientCase\.openingStatement\}/);
 

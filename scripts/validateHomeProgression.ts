@@ -39,7 +39,7 @@ function attempt(caseId: string, attemptId: string, percentage: number) {
       updatedAt: "2026-07-12T12:00:00.000Z",
     },
     facultyRubricEvaluation: { status: "complete" },
-    facultyRubricScore: { status: "complete", percentage },
+    facultyRubricScore: { status: "complete", percentage, passStatus: percentage >= 84 ? "pass" : "does-not-pass" },
     facultyReport: {},
   } as unknown as CompletedEncounterAttempt;
 }

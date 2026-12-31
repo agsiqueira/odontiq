@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Download, Home, ListRestart } from "lucide-react";
+import { Download, Home } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -162,17 +162,11 @@ export function LearnerCaseReport({
         </div>
       </section>
 
-      <nav aria-label="Report actions" className="grid gap-3 pb-2 sm:grid-cols-2">
+      <nav aria-label="Report actions" className="pb-2">
         <Button asChild variant="outline" className="h-11 rounded-xl bg-[var(--color-surface)]">
-          <Link href="/cases">
-            <ListRestart className="size-4" aria-hidden="true" />
-            Try Another Case
-          </Link>
-        </Button>
-        <Button asChild variant="outline" className="h-11 rounded-xl bg-[var(--color-surface)]">
-          <Link href="/home">
+          <Link href={`/home?case=${encodeURIComponent(caseId)}`}>
             <Home className="size-4" aria-hidden="true" />
-            Return Home
+            Back to My Cases
           </Link>
         </Button>
       </nav>

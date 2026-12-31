@@ -77,7 +77,7 @@ export function EncounterOnboarding({
 
         <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button asChild variant="ghost" size="lg">
-            <Link href="/cases">Back to cases</Link>
+            <Link href="/home">Back to My Cases</Link>
           </Button>
           <Button
             type="button"

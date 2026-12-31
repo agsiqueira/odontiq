@@ -32,8 +32,8 @@ export default async function MentorPage({ params, searchParams }: MentorPagePro
     <AppShell
       title="Mentor Debrief"
       eyebrow={patientCase.patientName}
+      returnCaseId={caseId}
       showSettings
-      showBottomNavigation={false}
       className="flex min-h-0 flex-col overflow-hidden pb-4"
     >
       <section className="flex min-h-0 flex-1 flex-col">

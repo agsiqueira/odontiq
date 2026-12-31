@@ -1,12 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Settings } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
 type TopBarProps = {
   title?: string;
   eyebrow?: string;
+  returnCaseId?: string;
   showBrand?: boolean;
   showSettings?: boolean;
 };
@@ -14,13 +15,19 @@ type TopBarProps = {
 export function TopBar({
   title,
   eyebrow,
+  returnCaseId,
   showBrand = true,
   showSettings = false,
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-20 bg-[var(--color-background)]/95 px-4 pb-3 pt-4 backdrop-blur sm:px-6">
       <div className="flex items-start justify-between gap-3">
-        <Link href="/home" className="flex min-w-0 items-center gap-3">
+        <Link
+          href={returnCaseId ? `/home?case=${encodeURIComponent(returnCaseId)}` : "/home"}
+          aria-label="Back to My Cases"
+          className="flex min-w-0 items-center gap-3"
+        >
+          <ArrowLeft className="size-5 shrink-0" />
           {showBrand ? (
             <Image
               src="/odontIQ-icon.svg"
