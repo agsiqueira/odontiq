@@ -364,6 +364,10 @@ function snapshotStorageKey() {
 }
 
 function discardUnscopedLegacyStorage() {
-  window.localStorage.removeItem(COMPLETED_ENCOUNTERS_STORAGE_KEY);
-  window.localStorage.removeItem(ENCOUNTER_SNAPSHOTS_STORAGE_KEY);
+  try {
+    window.localStorage.removeItem(COMPLETED_ENCOUNTERS_STORAGE_KEY);
+    window.localStorage.removeItem(ENCOUNTER_SNAPSHOTS_STORAGE_KEY);
+  } catch {
+    // Some browsers block storage entirely. Never fall back to reading legacy keys.
+  }
 }

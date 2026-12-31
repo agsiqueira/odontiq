@@ -9,11 +9,12 @@ import {
   ChevronLeft,
   ImageIcon,
   Maximize2,
-  Settings,
   Stethoscope,
   X,
 } from "lucide-react";
 
+import { QuickSettings } from "@/components/LearnerSettings";
+import { usePlaybackPermission } from "@/hooks/useLearnerPreferences";
 import { Button } from "@/components/ui/button";
 import { AudioDebugPanel } from "@/components/AudioDebugPanel";
 import { EncounterKeyboardFocus } from "@/components/EncounterKeyboardFocus";
@@ -389,6 +390,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
   const speechPlayback = useSpeechSynthesisPlayback({
     caseId: patientCase.id,
   });
+  const patientAudio = usePlaybackPermission("patientAudio", speechPlayback.stop);
   const mentorSpeechPlayback = useMentorSpeechPlayback();
   const isGeneratingPatientResponse = state.isSpeaking;
   const isPatientSpeechSegmentActive = speechPlayback.isSpeechSegmentActive;
@@ -993,7 +995,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
     const patientTurnIndex = state.messages.filter(
       (message) => message.role === "patient",
     ).length;
-    speechPlayback.speak(patientConversationMessage.text, patientTurnIndex);
+    if (patientAudio()) speechPlayback.speak(patientConversationMessage.text, patientTurnIndex);
     dispatch({
       type: "recordEvent",
       event: createEncounterEvent("patient_response_generated", {
@@ -1086,7 +1088,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
     }
     patientResponseRequestActiveRef.current = true;
 
-    if (submissionSource === "text") {
+    if (submissionSource === "text" && patientAudio()) {
       speechPlayback.primePlayback();
     }
 
@@ -1167,7 +1169,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
       return;
     }
 
-    speechPlayback.primePlayback();
+    if (patientAudio()) speechPlayback.primePlayback();
 
     if (speechPlayback.isSpeaking) {
       speechPlayback.stop();
@@ -1589,11 +1591,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
               {patientCase.patientName}
             </p>
           </div>
-          <Button asChild variant="ghost" size="icon-lg" className="rounded-full">
-            <Link href="/settings" aria-label="Settings">
-              <Settings className="size-5" />
-            </Link>
-          </Button>
+          <QuickSettings />
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,2.6fr)_minmax(16rem,1fr)] lg:gap-4">

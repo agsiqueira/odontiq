@@ -18,6 +18,7 @@ import {
   type CompletedEncounterAttempt,
 } from "@/lib/localEncounter";
 import { Button } from "@/components/ui/button";
+import { usePlaybackPermission } from "@/hooks/useLearnerPreferences";
 import { useMentorSpeechPlayback } from "@/hooks/useMentorSpeechPlayback";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import { persistCompletedAttemptToServer } from "@/lib/persistence/completedAttemptClient";
@@ -127,6 +128,7 @@ export function MentorGeneratedDebrief({
   const spokenOpeningKeyRef = useRef<string | null>(null);
   const mentorVideoRef = useRef<HTMLVideoElement>(null);
   const mentorSpeechPlayback = useMentorSpeechPlayback();
+  const mentorAudio = usePlaybackPermission("mentorAudio", mentorSpeechPlayback.stop);
   const savedReportHref =
     localSummary?.caseId === caseId && localSummary.attemptId.trim()
       ? `/reports/${localSummary.caseId}?attemptId=${encodeURIComponent(localSummary.attemptId)}`
@@ -376,7 +378,7 @@ export function MentorGeneratedDebrief({
             text: response.response,
           },
         ]);
-        void speakMentorMessage(response.response);
+        if (mentorAudio()) void speakMentorMessage(response.response);
       } catch (error) {
         if (controller.signal.aborted || chatRequestIdRef.current !== requestId) {
           return;
@@ -394,7 +396,7 @@ export function MentorGeneratedDebrief({
         }
       }
     },
-    [chatMessages, debrief, localSummary, speakMentorMessage],
+    [chatMessages, debrief, localSummary, mentorAudio, speakMentorMessage],
   );
   const submitVoiceQuestion = useCallback(
     (transcript: string) => {
@@ -421,8 +423,8 @@ export function MentorGeneratedDebrief({
     }
 
     spokenOpeningKeyRef.current = openingKey;
-    void speakMentorMessage(openingMessage);
-  }, [debrief, localSummary, speakMentorMessage, status]);
+    if (mentorAudio()) void speakMentorMessage(openingMessage);
+  }, [debrief, localSummary, mentorAudio, speakMentorMessage, status]);
 
   const toggleVoiceInput = () => {
     if (!speechRecognition.isSupported || isSending) {

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Download, Home } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
+import { useLearnerPreferences } from "@/hooks/useLearnerPreferences";
+import { conversationText } from "@/lib/learnerPreferences";
 import { Button } from "@/components/ui/button";
 import type { ConversationMessage } from "@/lib/conversationEngine";
 import type { FacultyReport } from "@/lib/facultyRubric/report";
@@ -230,6 +232,7 @@ function FeedbackSection({ title, items }: { title: string; items: string[] }) {
 }
 
 function EncounterTranscript({ messages }: { messages: ConversationMessage[] }) {
+  const { values: { textSize } } = useLearnerPreferences();
   if (messages.length === 0) {
     return <p className="text-sm text-[var(--color-text-secondary)]">No transcript was recorded.</p>;
   }
@@ -244,7 +247,7 @@ function EncounterTranscript({ messages }: { messages: ConversationMessage[] }) 
               ? ` · ${formatEncounterTranscriptTimestamp(message.timestamp)}`
               : ""}
           </p>
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--color-text-secondary)]">
+          <p className={`mt-2 whitespace-pre-wrap break-words text-[var(--color-text-secondary)] ${conversationText[textSize]}`}>
             {message.text}
           </p>
         </li>

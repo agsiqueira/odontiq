@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 
+import { useLearnerPreferences } from "@/hooks/useLearnerPreferences";
+import { conversationText } from "@/lib/learnerPreferences";
 import { cn } from "@/lib/utils";
 
 export type InteractionMessage = {
@@ -33,6 +35,7 @@ export function InteractionConversation({
   hideRoleLabelsFor = [],
   renderAfterMessage,
 }: InteractionConversationProps) {
+  const { values: { textSize } } = useLearnerPreferences();
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,6 +60,7 @@ export function InteractionConversation({
         {messages.map((message, index) => (
           <div key={message.id}>
             <InteractionMessageBubble
+              textSize={textSize}
               label={roleLabels[message.role] ?? message.role}
               message={message}
               compact={compactFirstMessage && index === 0}
@@ -73,11 +77,13 @@ export function InteractionConversation({
 
 function InteractionMessageBubble({
   compact,
+  textSize,
   hideLabel,
   label,
   message,
 }: {
   compact: boolean;
+  textSize: keyof typeof conversationText;
   hideLabel: boolean;
   label: string;
   message: InteractionMessage;
@@ -105,7 +111,8 @@ function InteractionMessageBubble({
       )}
       <p
         className={cn(
-          "mt-1 rounded-2xl border border-[var(--color-border)] px-4 py-3 text-sm leading-6",
+          "mt-1 rounded-2xl border border-[var(--color-border)] px-4 py-3 [overflow-wrap:anywhere]",
+          conversationText[textSize],
           hideLabel && "mt-0",
           compact && "py-2.5",
           isStudent

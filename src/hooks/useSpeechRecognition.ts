@@ -58,6 +58,11 @@ export function useSpeechRecognition({
     emitAudioDiagnostic("speech_recognition.abort", { reason: "cancel" });
   }, [reset]);
 
+  useEffect(() => {
+    window.addEventListener("odontiq:open-settings", cancelListening);
+    return () => window.removeEventListener("odontiq:open-settings", cancelListening);
+  }, [cancelListening]);
+
   const stopListening = useCallback(() => {
     if (!sessionRef.current) return;
     emitAudioDiagnostic("microphone.recording_stop_requested", {

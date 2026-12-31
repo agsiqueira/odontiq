@@ -4,6 +4,7 @@ import { useAuth } from "@clerk/nextjs";
 import type { ReactNode } from "react";
 
 import { setLocalEncounterUserScope } from "@/lib/localEncounter";
+import { LearnerPreferencesProvider } from "@/hooks/useLearnerPreferences";
 
 export function LocalEncounterStorageScope({
   children,
@@ -14,5 +15,9 @@ export function LocalEncounterStorageScope({
 
   if (!isLoaded) return null;
   setLocalEncounterUserScope(userId ?? null);
-  return children;
+  return (
+    <LearnerPreferencesProvider key={userId} userId={userId ?? null}>
+      {children}
+    </LearnerPreferencesProvider>
+  );
 }

@@ -1,8 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Settings } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { QuickSettings } from "@/components/LearnerSettings";
 
 type TopBarProps = {
   title?: string;
@@ -51,19 +51,7 @@ export function TopBar({
             ) : null}
           </div>
         </Link>
-        {showSettings ? (
-          <Button
-            asChild
-            variant="ghost"
-            size="icon-lg"
-            aria-label="Settings"
-            className="rounded-full bg-[var(--color-surface)] text-[var(--color-brand)] shadow-[var(--elevation-subtle)] hover:bg-white hover:text-[var(--color-brand)]"
-          >
-            <Link href="/settings">
-              <Settings className="size-5" />
-            </Link>
-          </Button>
-        ) : null}
+        {showSettings && <QuickSettings />}
       </div>
     </header>
   );
