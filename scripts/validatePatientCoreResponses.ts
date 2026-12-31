@@ -107,7 +107,7 @@ const coreIndex = route.indexOf("const coreResponse = governedPatientCoreRespons
 assert.ok(coreIndex > route.indexOf("const languageDetection = detectPatientLanguageIntent"));
 assert.ok(coreIndex < route.indexOf("const [priorFinalizedTurnCount"));
 assert.ok(coreIndex < route.indexOf("provider = getAIProvider()"));
-assert.ok(coreIndex < route.indexOf("patientImmediateResponse({"));
+assert.ok(coreIndex < route.indexOf("patientImmediateReply({"));
 assert.match(route, /providerName: "governed-patient-core"/);
 assert.match(route, /baseResponse: coreResponse\.text/);
 
