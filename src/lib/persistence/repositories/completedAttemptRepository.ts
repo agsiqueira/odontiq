@@ -6,11 +6,13 @@ import {
   Prisma,
   ReportGenerationStatus,
 } from "@prisma/client";
+import { attemptStatus } from "../../caseProgress";
 import type { EncounterDocument } from "@/lib/encounter/encounterDocument";
 
 import { db } from "@/lib/persistence/repositories/prisma";
 import { facultyArtifactRepository } from "@/lib/persistence/repositories/facultyArtifactRepository";
 import {
+  ATTEMPT_LIMIT,
   selectRetainedAttemptIds,
 } from "@/lib/persistence/repositories/completedAttemptPolicy";
 
@@ -234,11 +236,15 @@ export class CompletedAttemptRepository {
       const attempts = await tx.completedAttempt.findMany({
         where: { userId: input.userId, caseId: input.caseId },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { id: true },
+        select: {
+          id: true, generationStatus: true, integrityStatus: true, passed: true, percentage: true,
+        },
       });
       const keepIds = selectRetainedAttemptIds(
         attempt.id,
         attempts.map((candidate) => candidate.id),
+        ATTEMPT_LIMIT,
+        attempts.find(candidate => attemptStatus(candidate) === "passed")?.id,
       );
       await tx.completedAttempt.deleteMany({
         where: {

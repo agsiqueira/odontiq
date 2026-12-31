@@ -3,7 +3,7 @@ import {
   type CaseStatus,
   type CaseUrgency,
   type EvaluatorDomain,
-} from "@/data/cases";
+} from "../data/cases";
 
 export type { CaseStatus, CaseUrgency };
 

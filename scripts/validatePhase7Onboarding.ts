@@ -66,7 +66,7 @@ assert.match(componentSource, /aria-busy=/);
 assert.match(componentSource, /autoFocus/);
 assert.match(componentSource, /disabled=\{isStarting\}/);
 assert.match(componentSource, /role="alert"/);
-assert.match(componentSource, /href="\/cases"/);
+assert.match(componentSource, /href="\/home"/);
 
 const experienceSource = readFileSync(
   resolve("src/components/EncounterExperience.tsx"),

@@ -2,45 +2,32 @@ import Image from "next/image";
 import Link from "next/link";
 import { Settings } from "lucide-react";
 
-import { BottomNavigation } from "@/components/BottomNavigation";
-import { HomeProgressionCard } from "@/components/HomeProgressionCard";
-import { Button } from "@/components/ui/button";
+import { MyCases } from "@/components/MyCases";
+import { CASES } from "@/lib/cases";
+import { describePatient } from "@/lib/patientCardPresentation";
 
-export default function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ case?: string | string[] }>;
+}) {
+  const requestedCase = (await searchParams).case;
   return (
-    <main className="min-h-dvh bg-[var(--color-background)] px-4 pb-24 pt-4 text-[var(--color-text-primary)]">
-      <div className="mx-auto flex min-h-[calc(100dvh-7rem)] w-full max-w-[30rem] flex-col md:max-w-[48rem]">
-        <header>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <Image
-                src="/odontIQ-logo.svg"
-                alt="odontIQ"
-                width={176}
-                height={50}
-                priority
-                className="h-12 w-auto"
-              />
-            </div>
-            <Button
-              asChild
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Settings"
-              className="rounded-full bg-[var(--color-surface)] text-[var(--color-brand)] shadow-[var(--elevation-subtle)] hover:bg-white hover:text-[var(--color-brand)]"
-            >
-              <Link href="/settings">
-                <Settings className="size-5" />
-              </Link>
-            </Button>
-          </div>
-        </header>
-
-        <section className="flex flex-1 flex-col justify-center py-4">
-          <HomeProgressionCard />
-        </section>
-      </div>
-      <BottomNavigation />
-    </main>
+    <div className="min-h-dvh bg-gradient-to-b from-[#e8f2fc] to-[#f3f7fb] text-[#142743]">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:h-20 sm:px-8">
+          <Image src="/odontIQ-logo.svg" alt="odontIQ" width={176} height={50}
+            priority className="h-9 w-auto sm:h-11" />
+          <Link href="/settings" aria-label="Settings"
+            className="grid size-11 place-items-center rounded-full text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700">
+            <Settings className="size-6" />
+          </Link>
+        </div>
+      </header>
+      <main className="mx-auto max-w-7xl px-4 pt-6 pb-12 sm:px-8 lg:pt-8">
+        <MyCases patients={CASES.map(describePatient)}
+          initialCase={typeof requestedCase === "string" ? requestedCase : undefined} />
+      </main>
+    </div>
   );
 }

@@ -148,27 +148,30 @@ async function main() {
     ["case-04"],
   );
 
-  const reportsPage = await readFile("src/app/reports/page.tsx", "utf8");
-  const reportComponent = await readFile(
-    "src/components/CanonicalCaseReport.tsx",
-    "utf8",
-  );
-  const homeComponent = await readFile(
-    "src/components/HomeProgressionCard.tsx",
-    "utf8",
-  );
-  const casesComponent = await readFile(
-    "src/components/CasesCarousel.tsx",
-    "utf8",
-  );
-  assert(reportsPage.includes('fetch("/api/reports/dashboard")'));
-  assert(reportsPage.includes("readCachedReportCards()"));
+  assert.deepEqual(activeResult.caseProgress.find(row => row.caseId === "case-04"), {
+    caseId: "case-04", activeAt: "2026-07-12T13:00:00.000Z", attempts: [],
+  });
+  assert.deepEqual(next.caseProgress[0].attempts, [
+    {attemptId: "case-1-newest", date: "2026-07-12T12:00:00.000Z", status: "passed"},
+    {attemptId: "case-1-older", date: "2026-07-12T11:00:00.000Z", status: "interrupted"},
+  ]);
+  attempts.unshift({
+    ...attempts[0], attemptId: "later-practice", passed: false, percentage: 72,
+  });
+  const afterPractice = await progression.getProgression("user-1");
+  assert.deepEqual(afterPractice.completedCases, ["case-01", "case-02"]);
+  assert.deepEqual(afterPractice.caseProgress[0].attempts.map(item => item.status),
+    ["not-passed", "passed", "interrupted"]);
+  assert.doesNotMatch(JSON.stringify(afterPractice.caseProgress), /percentage|score|transcript|evaluation/);
+
+  const reportComponent = await readFile("src/components/CanonicalCaseReport.tsx", "utf8");
+  const dashboardHook = await readFile("src/hooks/useLearnerCases.ts", "utf8");
   assert(reportComponent.includes("/api/reports/${encodeURIComponent(attemptId)}"));
   assert(!reportComponent.includes("readCompletedEncounterAttempt"));
-  assert(homeComponent.includes('fetch("/api/home/progression")'));
-  assert(casesComponent.includes('fetch("/api/home/progression")'));
-  assert(casesComponent.includes('preferredAction: activeCaseIds.has(patientCase.id)'));
-  assert(homeComponent.includes("getHomeProgression"));
+  assert(dashboardHook.includes('fetch("/api/home/progression"'));
+  assert(dashboardHook.includes("cachedCards(patients)"));
+  assert(dashboardHook.includes("readEncounterSnapshots()"));
+  assert(dashboardHook.includes("readCompletedEncounterStore()"));
 
   console.log("Server-backed dashboard validation passed.");
 }

@@ -1576,7 +1576,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
         ) : null}
         <header className="encounter-header flex items-center justify-between gap-3">
           <Button asChild variant="ghost" size="icon-lg" className="rounded-full">
-            <Link href="/home" aria-label="Back to home" onClick={speechRecognition.cancelListening}>
+            <Link href="/home" aria-label="Back to My Cases" onClick={speechRecognition.cancelListening}>
               <ChevronLeft className="size-6" />
             </Link>
           </Button>

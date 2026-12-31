@@ -49,6 +49,9 @@ class MemoryAttemptRepository {
       selectRetainedAttemptIds(
         key,
         sameCase.map(([attemptKey]) => attemptKey),
+        10,
+        sameCase.find(([, item]) => item.passed && item.integrityStatus === "VALID" &&
+          item.generationStatus === "COMPLETE")?.[0],
       ),
     );
     for (const [attemptKey] of sameCase) {
@@ -172,6 +175,17 @@ async function main() {
   assert.equal(retainedCaseOne.length, 10);
   assert(!retentionRepository.attempts.has("user-1:retained-1"));
   assert(retentionRepository.attempts.has("user-1:retained-11"));
+
+  await retentionService.persistCanonicalArtifacts("user-1", input("first-pass", artifacts));
+  for (let index = 0; index < 12; index += 1) {
+    await retentionService.persistCanonicalArtifacts(
+      "user-1", input(`practice-${index}`, { ...artifacts, passed: false, percentage: 60 }),
+    );
+  }
+  assert.equal(retentionRepository.attempts.size, 10);
+  assert(retentionRepository.attempts.has("user-1:first-pass"));
+  assert(retentionRepository.attempts.has("user-1:practice-11"));
+  assert(!retentionRepository.attempts.has("user-1:practice-2"));
 
   encounter.caseId = "case-02";
   await retentionService.persistCompletion(

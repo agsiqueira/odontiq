@@ -27,6 +27,7 @@ export default async function ReportPage({ params, searchParams }: ReportPagePro
     <AppShell
       title="Consultation Report"
       eyebrow={patientCase.patientName}
+      returnCaseId={caseId}
       showSettings
       className="space-y-4"
     >

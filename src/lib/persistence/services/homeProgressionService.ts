@@ -1,9 +1,10 @@
-type ProgressionAttempt = {
+import { attemptStatus, hasPassed, type AttemptResult, type CaseProgress } from "../../caseProgress";
+
+type ProgressionAttempt = AttemptResult & {
   caseId: string;
-  generationStatus: string;
-  integrityStatus: string;
-  percentage: number | null;
-  passed: boolean;
+  attemptId: string;
+  completedAt: Date | null;
+  createdAt?: Date;
 };
 
 type ActiveEncounter = {
@@ -43,54 +44,31 @@ export class HomeProgressionService {
       .filter((encounter): encounter is ActiveEncounter => Boolean(encounter))
       .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime());
     const activeEncounter = activeEncounters[0] ?? null;
-    const completedCases = this.caseIds.filter((caseId) =>
-      attempts.some(
-        (attempt) =>
-          attempt.caseId === caseId &&
-          attempt.generationStatus === "COMPLETE" &&
-          attempt.integrityStatus === "VALID" &&
-          attempt.passed &&
-          attempt.percentage !== null &&
-          attempt.percentage >= 84,
-      ),
-    );
-
-    if (activeEncounter) {
-      return {
-        recommendedCase: null,
-        activeEncounter: {
-          id: activeEncounter.id,
-          caseId: activeEncounter.caseId,
-          updatedAt: activeEncounter.updatedAt.toISOString(),
-        },
-        activeEncounters: activeEncounters.map(toActiveEncounterResponse),
-        completedCases,
-        currentStatus: "resume" as const,
-      };
-    }
-    const recommended = this.caseIds.find(
-      (caseId) => !completedCases.includes(caseId),
-    );
-    if (recommended) {
-      return {
-        recommendedCase: {
-          caseId: recommended,
-          action: attempts.some((attempt) => attempt.caseId === recommended)
-            ? ("retry" as const)
-            : ("start" as const),
-        },
-        activeEncounter: null,
-        activeEncounters: [],
-        completedCases,
-        currentStatus: "recommend" as const,
-      };
-    }
+    const caseProgress: CaseProgress[] = this.caseIds.map(caseId => ({
+      caseId,
+      activeAt: activeEncounters.find(item => item.caseId === caseId)?.updatedAt.toISOString() ?? null,
+      attempts: attempts.filter(item => item.caseId === caseId).map(item => ({
+        attemptId: item.attemptId,
+        date: (item.completedAt ?? item.createdAt)?.toISOString() ?? null,
+        status: attemptStatus(item),
+      })),
+    }));
+    // Preserve the existing progression contract for encounter onboarding.
+    const completedCases = caseProgress.filter(hasPassed).map(item => item.caseId);
+    const recommended = this.caseIds.find(caseId => !completedCases.includes(caseId));
+    const currentStatus = activeEncounter ? "resume" : recommended ? "recommend" : "complete";
     return {
-      recommendedCase: null,
-      activeEncounter: null,
-      activeEncounters: [],
+      caseProgress,
       completedCases,
-      currentStatus: "complete" as const,
+      activeEncounter: activeEncounter ? toActiveEncounterResponse(activeEncounter) : null,
+      activeEncounters: activeEncounters.map(toActiveEncounterResponse),
+      recommendedCase: !activeEncounter && recommended ? {
+        caseId: recommended,
+        action: attempts.some(attempt => attempt.caseId === recommended)
+          ? ("retry" as const)
+          : ("start" as const),
+      } : null,
+      currentStatus,
     };
   }
 }

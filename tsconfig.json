@@ -30,5 +30,10 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    "validation/shared-conversation-followup-2026-10-17/earlier-head/src",
+    "validation/shared-conversation-followup-2026-10-17/frozen-v3-source/src",
+    "validation/shared-conversation-followup-2026-10-17/reconstructed-prior/src"
+  ]
 }
