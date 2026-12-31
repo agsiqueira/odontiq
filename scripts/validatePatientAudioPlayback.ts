@@ -266,5 +266,6 @@ await testSequenceRetryAndCancellation();
 await testPlanExecutionOrderAndEffectFailure();
 await testTrailingEffectAndMultiSegmentSafariRetry();
 await testAuthoritativeListeningStateWiring();
+await import("./validateRecognitionSession");
 
 console.log("Patient audio playback validation passed: 11 focused scenarios.");
