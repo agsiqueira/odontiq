@@ -3,7 +3,7 @@ import { cite, uncertain, type Turn } from "./historyTurns";
 // Case 3 grades the student's question, regardless of the patient's answer.
 // Do not attach the reply, use a volunteered symptom or confuse advice with history.
 const discomfort = /\b(?:pain\w*|hurts?|aches?|sore|sensitivity|sensitive|discomfort|tender\w*|bothers?|worse|worsen\w*|sharp|throb\w*|trigger\w*|aggravat\w*)\b/;
-const bite = /\b(?:bit(?:e|ing)|chew(?:ing)?|tap(?:ping)?|percussion|teeth (?:come|coming|touch|meet)|(?:touch\w*|press\w*|contact) (?:on |against )?(?:your |the |that |this )?(?:tooth|teeth)|(?:tooth|teeth) (?:touch\w*|contact|pressure))\b/;
+const bite = /\b(?:bit(?:e|ing)|chew(?:ing)?|tap(?:ping)?|percussion|teeth (?:come|coming|touch|meet)|(?:touch\w*|press\w*|contact) (?:on |against )?(?:your |the |that |this )?(?:tooth|teeth)|(?:tooth|teeth) (?:(?:is|are|was|were) (?:being )?(?:touched|pressed|tapped)|touch\w*|contact|pressure))\b/;
 const cold = /\b(?:cold|ice(?:d)?|icy|chilled|cool (?:drinks?|water|foods?)|temperature sensitivity)\b/;
 const unrelatedCold = /\b(?:colds|cold sores?|cough|flu|fever|chills?|body temperature|common cold|ice pack|compress|medicine|medication|how often|your (?:tongue|cheek|lip|jaw)|gum habit)\b/;
 const advice = /\b(?:avoid|stop (?:eating|chewing|biting)|prescribe|recommend|will help|helps?|relieve|treat|should|would you like|do you want|did i|can i|may i|going to|let me|try to|if it gets)\b/;
