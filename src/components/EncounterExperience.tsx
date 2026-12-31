@@ -370,7 +370,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
   const accumulatedActiveMs = useRef(0);
   const accumulatedPausedMs = useRef(0);
   const activeSegmentStartedAt = useRef<number | null>(null);
-  const lastSnapshotStatus = useRef<"in-progress" | "paused">("in-progress");
+  const lastSnapshotStatus = useRef<"in-progress" | "paused" | "completed">("in-progress");
   const hasRestoredSnapshot = useRef(false);
   const isCompletingRef = useRef(false);
   const isSyncingEncounterRef = useRef(false);
@@ -831,6 +831,8 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
         encounterDocumentSchemaVersion: encounterDocument.schemaVersion,
       });
     }
+    // The mentor page can take longer to load than the autosave delay.
+    lastSnapshotStatus.current = "completed";
     removeEncounterSnapshot(patientCase.id);
     return localSummary;
   };
@@ -924,7 +926,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
     }
 
     const timer = window.setTimeout(() => {
-      if (lastSnapshotStatus.current === "paused") {
+      if (lastSnapshotStatus.current !== "in-progress") {
         return;
       }
 
@@ -939,6 +941,8 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
   useEffect(() => {
     if (!serverEncounterId || !hasRestoredSnapshot.current) return;
     const timer = window.setTimeout(() => {
+      // Completion flushes the final document itself, including its attempt ID.
+      if (isCompletingRef.current) return;
       const updatedAt = new Date().toISOString();
       encounterSyncServiceRef.current?.schedule(
         buildEncounterDocument({
