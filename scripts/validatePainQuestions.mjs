@@ -22,6 +22,7 @@ function check(id, texts, indices = []) {
 for (const q of [
   "What happens when you bite down?", "How severe is it and how does it feel to chew?",
   "Does tapping on the tooth hurt?", "Does it get worse when your teeth come together?",
+  "Does it hurt when the tooth is touched?", "Is there pain when your teeth are pressed?",
   "What about pressure on that tooth?", "Do you have pain with chewing or drinking cold water?",
 ]) check(bite, [q, "No."], [0]);
 for (const q of [
@@ -33,6 +34,7 @@ for (const id of [cold, bite]) {
     "What brings you in?", "How long has it hurt? Is it constant or throbbing?",
     "Do you have a cold sore?", "Would you like me to tap on that tooth?", "Have you had a cold?",
     "Does your child have pain with cold or biting?", "Avoid cold drinks and chewing for now.",
+    "Does it hurt when your cheek is touched?", "Does it hurt when your gum is pressed?",
     "Does the ice pack help the pain?", "Does it hurt when you bite your cheek?",
   ]) check(id, [q, "Biting hurts and I'm sensitive to cold."]);
 }

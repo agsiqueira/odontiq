@@ -125,11 +125,12 @@ const languageIndex = route.indexOf("const languageDetection = detectPatientLang
 check(languageIndex > route.indexOf("findTurn("), "idempotency precedes language handling");
 check(languageIndex < route.indexOf("const sanitizedConversation"), "early guard bypasses disclosure");
 check(languageIndex < route.indexOf("provider = getAIProvider()"), "early guard bypasses provider");
-check(languageIndex < route.indexOf("patientImmediateResponse({"), "early guard bypasses immediate generation");
+check(languageIndex < route.indexOf("patientImmediateReply({"), "early guard bypasses immediate generation");
 check(languageIndex < route.indexOf("classifyPatientQuestionTrigger({"), "early guard bypasses patient questions");
 check(/baseResponse: governedResponse/.test(route), "early governed response is persisted exactly");
 check(route.indexOf("isClearlyNonEnglishText(generatedResponseText)") < route.indexOf("patientQuestionService.finalizeTurn({", route.indexOf("generatedResponseText")), "output gate precedes normal persistence");
-check(/!outputRejectedByLanguageBackstop && shouldClassifyPatientQuestions/.test(route), "rejected output cannot trigger patient questions");
+check(/const classificationResult = !restatesQuestion\s+&&/.test(route), "restated questions cannot trigger a second patient question");
+check(/!outputRejectedByLanguageBackstop\s+&&\s+shouldClassifyPatientQuestions/.test(route), "rejected output cannot trigger patient questions");
 check(/providerName: outputRejectedByLanguageBackstop[\s\S]*governed-language-policy-backstop/.test(route), "rejected provider output is never attributed as accepted provider text");
 
 const encounter = await readFile("src/components/EncounterExperience.tsx", "utf8");

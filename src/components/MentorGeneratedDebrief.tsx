@@ -322,7 +322,7 @@ export function MentorGeneratedDebrief({
   }, [caseId, localSummary]);
 
   const submitQuestion = useCallback(
-    async (question: string) => {
+    async (question: string, fromVoice = false) => {
       const trimmedQuestion = question.trim();
 
       if (!trimmedQuestion || isSendingRef.current || !debrief || !localSummary) {
@@ -344,7 +344,7 @@ export function MentorGeneratedDebrief({
       isSendingRef.current = true;
       setIsSending(true);
       setChatError("");
-      setDraftQuestion("");
+      if (!fromVoice) setDraftQuestion("");
       setChatMessages((currentMessages) => [...currentMessages, studentMessage]);
 
       try {
@@ -398,7 +398,7 @@ export function MentorGeneratedDebrief({
   );
   const submitVoiceQuestion = useCallback(
     (transcript: string) => {
-      void submitQuestion(transcript);
+      void submitQuestion(transcript, true);
     },
     [submitQuestion],
   );
@@ -429,6 +429,7 @@ export function MentorGeneratedDebrief({
       return;
     }
 
+    if (isMentorSpeaking) mentorSpeechPlayback.stop();
     speechRecognition.toggleListening();
   };
 
@@ -553,6 +554,8 @@ export function MentorGeneratedDebrief({
           placeholder="Ask the mentor a follow-up question..."
           isSubmitting={isSending}
           isListening={speechRecognition.isListening}
+          onCancelVoiceInput={speechRecognition.cancelListening}
+          voicePreview={speechRecognition.preview}
           isVoiceSupported={speechRecognition.isSupported}
           errorMessage={
             chatError

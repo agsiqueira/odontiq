@@ -21,6 +21,8 @@ type InteractionComposerProps = {
   onChange: (value: string) => void;
   onSubmit: () => void;
   onToggleVoiceInput: () => void;
+  onCancelVoiceInput?: () => void;
+  voicePreview?: string;
   leftAction?: ReactNode;
   rightAction?: ReactNode;
   inputRef?: Ref<HTMLInputElement>;
@@ -47,6 +49,8 @@ export function InteractionComposer({
   onChange,
   onSubmit,
   onToggleVoiceInput,
+  onCancelVoiceInput,
+  voicePreview,
   leftAction,
   rightAction,
   inputRef,
@@ -63,9 +67,15 @@ export function InteractionComposer({
   inputClassName,
   sendButtonClassName,
 }: InteractionComposerProps) {
+  const submitTyped = () => {
+    if (!value.trim() || isSubmitting) return;
+    onCancelVoiceInput?.();
+    onSubmit();
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSubmit();
+    submitTyped();
   };
 
   return (
@@ -83,6 +93,22 @@ export function InteractionComposer({
         >
           {statusMessage}
         </p>
+      ) : null}
+
+      {isListening && onCancelVoiceInput ? (
+        <div className="mt-1 flex min-w-0 items-center gap-3 rounded-xl bg-[var(--color-background)] px-3 py-1 text-sm">
+          <span className="line-clamp-2 min-w-0 flex-1 break-words" role="status">
+            {voicePreview || "Speak now. Your question sends when you finish speaking."}
+          </span>
+          <button
+            type="button"
+            aria-label="Cancel voice input"
+            onClick={onCancelVoiceInput}
+            className="min-h-11 shrink-0 font-semibold text-[var(--color-brand)] underline underline-offset-2"
+          >
+            Cancel
+          </button>
+        </div>
       ) : null}
 
       <form className={cn("mt-2 grid gap-2", formClassName)} onSubmit={handleSubmit}>
@@ -115,11 +141,14 @@ export function InteractionComposer({
             disabled={isSubmitting}
             onFocus={onInputFocus}
             onBlur={onInputBlur}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(event) => {
+              onCancelVoiceInput?.();
+              onChange(event.target.value);
+            }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                onSubmit();
+                submitTyped();
               }
             }}
           />

@@ -1154,11 +1154,12 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
 
   const retryPatientResponse = async () => {
     if (!failedPatientResponseRequest) return;
+    speechRecognition.cancelListening();
     await executePatientResponseRequest(failedPatientResponseRequest, true);
   };
 
   const toggleVoiceInput = () => {
-    if (!speechRecognition.isSupported) {
+    if (!speechRecognition.isSupported || isCompletingRef.current || !serverEncounterId) {
       return;
     }
 
@@ -1326,6 +1327,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
   }, []);
 
   const requestPauseConsultation = () => {
+    speechRecognition.cancelListening();
     setIsPauseDialogOpen(true);
   };
 
@@ -1350,9 +1352,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
       mentorSpeechPlayback.stop();
     }
 
-    if (speechRecognition.isListening) {
-      speechRecognition.toggleListening();
-    }
+    speechRecognition.cancelListening();
 
     accumulatedActiveMs.current = getActiveDurationMs();
     activeSegmentStartedAt.current = Date.now();
@@ -1391,9 +1391,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
       mentorSpeechPlayback.stop();
     }
 
-    if (speechRecognition.isListening) {
-      speechRecognition.toggleListening();
-    }
+    speechRecognition.cancelListening();
 
     const completeLocallyAndShowFeedback = () => {
       dispatch({
@@ -1578,7 +1576,7 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
         ) : null}
         <header className="encounter-header flex items-center justify-between gap-3">
           <Button asChild variant="ghost" size="icon-lg" className="rounded-full">
-            <Link href="/home" aria-label="Back to home">
+            <Link href="/home" aria-label="Back to home" onClick={speechRecognition.cancelListening}>
               <ChevronLeft className="size-6" />
             </Link>
           </Button>
@@ -1692,8 +1690,10 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
               <InteractionComposer
                 value={draftQuestion}
                 placeholder="Type your question..."
-                isSubmitting={isGeneratingPatientResponse}
+                isSubmitting={isGeneratingPatientResponse || isCompleting || !serverEncounterId}
                 isListening={speechRecognition.isListening}
+                onCancelVoiceInput={speechRecognition.cancelListening}
+                voicePreview={speechRecognition.preview}
                 isVoiceSupported={speechRecognition.isSupported}
                 errorMessage={
                   failedPatientResponseRequest ? undefined : state.responseError
