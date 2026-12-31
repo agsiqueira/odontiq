@@ -41,7 +41,14 @@ const terminologySource = await readFile(
   "utf8",
 );
 
-assert.match(patientCardSource, /getCaseUrgencyDisplayLabel\(presentation\.urgency\)/);
+// Patient cards show progress without giving away the triage decision.
+// The learner report and underlying scoring terminology are checked below.
+assert.match(patientCardSource, /\{presentation\.statusLabel\}/);
+assert.doesNotMatch(
+  patientCardSource,
+  /\b(?:urgency|getCaseUrgencyDisplayLabel|Urgent|Hospital Assessment|Emergency)\b/i,
+  "Patient cards must not disclose an urgency label.",
+);
 assert.doesNotMatch(comparisonSource, /"Emergency assessment"/i);
 assert.doesNotMatch(
   [patientCardSource, facultyReportSource, comparisonSource].join("\n"),
