@@ -37,30 +37,44 @@ const CASE_4_DENTAL_INSURANCE_PATTERN = /\bdental insurance\b/i;
 const CASE_4_DENTAL_FOLLOW_UP_PATTERN = /\b(?:follow[- ]?up|appointment|referral|refer|help (?:me )?(?:find|finding|arrange)|find(?:ing)? (?:a )?dentist|arrange dental|need help)\b/i;
 const CASE_4_CURRENT_DENTIST_PATTERN = /\b(?:have|got|see)\b.{0,25}\b(?:a |your |my )?(?:regular )?dentist\b|\bwho is your dentist\b|\bregular dentist\b/i;
 
-export function patientImmediateResponse({
-  caseId,
-  message,
-  disclosureState,
-  emittedQuestionIds = [],
-  priorPatientDialogue = [],
-}: {
+type ImmediateInput = {
   caseId: string;
   message: string;
   disclosureState: PatientDisclosureState;
   emittedQuestionIds?: readonly string[];
   priorPatientDialogue?: readonly string[];
-}): string | undefined {
-  if (isPatientConversationClosure(message)) return "You're welcome.";
-  // Refer back to a question the patient actually asked, without generating
-  // or counting another scripted question. Leave mixed inquiries alone.
+};
+
+export function patientImmediateResponse(input: ImmediateInput): string | undefined {
+  return patientImmediateReply(input).text;
+}
+
+// An invitation can refer to a question in restored dialogue even when the
+// encounter has no corresponding emission record. Do not ask it again.
+export function patientImmediateReply(input: ImmediateInput) {
+  const { caseId, disclosureState, message, priorPatientDialogue } = input;
   if (caseId === "case-02" && !disclosureState.backgroundTurn && !disclosureState.allowedThisTurn.length
     && !disclosureState.unansweredTopics?.length && !message.slice(0, -1).includes("?")
     && /(?:^|[.!]\s+)(?:what (?:other )?questions do you have|do you have any (?:other )?questions|any (?:other )?questions)[?.!]*$/i.test(message.trim())) {
     const prior = getPatientQuestion("c2-antibiotic-effect-question");
-    if (prior && priorPatientDialogue.at(-1)?.trim().endsWith(prior.text)) {
-      return "I was wondering how the antibiotic would help my tooth.";
+    if (prior && priorPatientDialogue?.at(-1)?.trim().endsWith(prior.text)) {
+      return {
+        text: "I was wondering how the antibiotic would help my tooth.",
+        restatesQuestion: true,
+      };
     }
   }
+  return { text: immediateAnswer(input), restatesQuestion: false };
+}
+
+function immediateAnswer({
+  caseId,
+  message,
+  disclosureState,
+  emittedQuestionIds = [],
+  priorPatientDialogue = [],
+}: ImmediateInput): string | undefined {
+  if (isPatientConversationClosure(message)) return "You're welcome.";
   if (disclosureState.focusedRequest) {
     return patientFactFallback(disclosureState, message, disclosureState.allowedThisTurn);
   }
