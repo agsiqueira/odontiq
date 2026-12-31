@@ -93,8 +93,12 @@ function AttemptHistory({ card }: { card: Card }) {
               <span className="text-slate-600 sm:min-w-48">{displayDate(attempt.date)}</span>
             </span>
             <Status status={attempt.status} />
+            <Link href={`/mentor/${card.caseId}?attemptId=${encodeURIComponent(attempt.attemptId)}`} prefetch={false}
+              className="ml-auto inline-flex min-h-10 items-center font-semibold text-blue-700 hover:underline">
+              Mentor debrief<span className="sr-only"> for {card.patientName}, {displayDate(attempt.date)}</span>
+            </Link>
             <Link href={reportHref(card.caseId, attempt)} prefetch={false}
-              className="ml-auto inline-flex min-h-10 items-center gap-1 font-semibold text-[var(--color-brand)] hover:underline">
+              className="inline-flex min-h-10 items-center gap-1 font-semibold text-[var(--color-brand)] hover:underline">
               {attempt.status === "preparing" ? "View progress" :
                 attempt.status === "interrupted" ? "Recover report" : "View report"}
               <span className="sr-only"> for {card.patientName}, {displayDate(attempt.date)}</span>

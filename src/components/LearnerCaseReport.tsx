@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Download, Home } from "lucide-react";
+import { MessagesSquare, Download, Home } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useLearnerPreferences } from "@/hooks/useLearnerPreferences";
@@ -18,6 +18,7 @@ import {
 } from "@/lib/learnerReportPdf";
 
 type LearnerCaseReportProps = {
+  attemptId?: string;
   caseId: string;
   caseTitle: string;
   patientName: string;
@@ -30,6 +31,7 @@ type LearnerCaseReportProps = {
 };
 
 export function LearnerCaseReport({
+  attemptId,
   caseId,
   caseTitle,
   patientName,
@@ -114,9 +116,17 @@ export function LearnerCaseReport({
     <div className="mx-auto w-full max-w-4xl space-y-4">
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-[var(--elevation-subtle)] sm:p-6">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold leading-tight sm:text-3xl">
-            Consultation Report
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl font-semibold leading-tight sm:text-3xl">
+              Consultation Report
+            </h1>
+            {attemptId && transcript.length > 0 && (
+              <Link href={`/mentor/${caseId}?attemptId=${encodeURIComponent(attemptId)}`} prefetch={false}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 px-4 font-semibold text-blue-700 hover:bg-blue-50">
+                <MessagesSquare aria-hidden className="size-5" /> Mentor debrief
+              </Link>
+            )}
+          </div>
           <p className="mt-3 break-words text-lg font-semibold">{patientName}</p>
           <p className="mt-1 break-words text-sm leading-6 text-[var(--color-text-secondary)]">
             {caseLabel ? `${caseLabel} · ` : ""}{caseTitle}

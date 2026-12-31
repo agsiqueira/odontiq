@@ -41,7 +41,7 @@ import {
 import {
   type FacultyRubricEvaluationState,
 } from "@/lib/facultyRubric/evaluation/state";
-import { createFacultyGenerationAttempt } from "@/lib/facultyRubric/report/clientGeneration";
+import { createFacultyGenerationAttempt, ensureCanonicalFacultyArtifacts } from "@/lib/facultyRubric/report/clientGeneration";
 import { buildEncounterDocument } from "@/lib/encounter/encounterDocumentBuilder";
 import { persistCompletedAttemptToServer } from "@/lib/persistence/completedAttemptClient";
 import {
@@ -1408,6 +1408,12 @@ export function EncounterExperience({ patientCase }: EncounterExperienceProps) {
         finishEvent,
         completedAttemptId,
       );
+      // Begin report generation on completion even if the student immediately leaves.
+      // The report page can join or recover the same server-owned operation.
+      void ensureCanonicalFacultyArtifacts({
+        caseId: completedAttempt.caseId,
+        attemptId: completedAttempt.attemptId,
+      }).catch(() => undefined);
       router.push(
         `/mentor/${patientCase.id}?attemptId=${encodeURIComponent(completedAttempt.attemptId)}`,
       );

@@ -18,6 +18,7 @@
     "validate:post-semantic-retry": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validatePostSemanticMergeRetry.ts",
     "validate:semantic-provider-failures": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateSemanticProviderFailureClassification.ts",
     "validate:immediate-mentor": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateImmediateMentorTransition.ts",
+    "validate:mentor-review": "JITI_JSX=1 node node_modules/jiti/lib/jiti-cli.mjs scripts/validateMentorReview.ts",
     "validate:mentor-debrief-retry": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateMentorDebriefRetry.ts",
     "validate:mentor-debrief-navigation": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateMentorDebriefFallbackNavigation.ts",
     "validate:faculty-scoring": "node node_modules/jiti/lib/jiti-cli.mjs scripts/validateFacultyScoring.ts",

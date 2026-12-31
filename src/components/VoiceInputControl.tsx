@@ -40,7 +40,7 @@ export function VoiceInputControl({
         </button>
         <p
           aria-live="polite"
-          className="absolute left-[calc(50%+2.25rem)] top-1/2 w-24 -translate-y-1/2 text-left text-xs font-medium leading-5 text-[var(--color-brand)]"
+          className="sr-only"
         >
           {isListening ? "Listening..." : ""}
         </p>

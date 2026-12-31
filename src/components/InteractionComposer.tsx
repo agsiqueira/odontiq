@@ -23,6 +23,7 @@ type InteractionComposerProps = {
   onToggleVoiceInput: () => void;
   onCancelVoiceInput?: () => void;
   voicePreview?: string;
+  inlineVoice?: boolean;
   leftAction?: ReactNode;
   rightAction?: ReactNode;
   inputRef?: Ref<HTMLInputElement>;
@@ -51,6 +52,7 @@ export function InteractionComposer({
   onToggleVoiceInput,
   onCancelVoiceInput,
   voicePreview,
+  inlineVoice = false,
   leftAction,
   rightAction,
   inputRef,
@@ -111,8 +113,8 @@ export function InteractionComposer({
         </div>
       ) : null}
 
-      <form className={cn("mt-2 grid gap-2", formClassName)} onSubmit={handleSubmit}>
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center">
+      <form className={cn("mt-2 grid gap-2", inlineVoice && "grid-cols-[minmax(0,1fr)_auto] items-center", formClassName)} onSubmit={handleSubmit}>
+        <div className={inlineVoice ? "order-last" : "grid grid-cols-[1fr_auto_1fr] items-center"}>
           <div className="justify-self-start">{leftAction}</div>
           <div className="justify-self-center">
             <VoiceInputControl
@@ -125,7 +127,7 @@ export function InteractionComposer({
           </div>
           <div className="justify-self-end">{rightAction}</div>
         </div>
-        <div className="grid grid-cols-[1fr_3rem] gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_3rem] items-center gap-2">
           <input
             ref={inputRef}
             type="text"
@@ -137,6 +139,7 @@ export function InteractionComposer({
               inputClassName,
             )}
             value={value}
+            aria-label={placeholder}
             placeholder={placeholder}
             disabled={isSubmitting}
             onFocus={onInputFocus}

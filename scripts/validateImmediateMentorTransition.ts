@@ -200,7 +200,8 @@ const mentorSource = await readFile(
   "src/components/MentorGeneratedDebrief.tsx",
   "utf8",
 );
-assert(mentorSource.includes("ensureCanonicalFacultyArtifacts({ caseId, attemptId })"));
+assert.match(completionSource, /void ensureCanonicalFacultyArtifacts\(\{[\s\S]*?attemptId: completedAttempt.attemptId,[\s\S]*?router.push/);
+assert(!mentorSource.includes("ensureCanonicalFacultyArtifacts"), "Revisiting a debrief must not initiate grading.");
 assert(mentorSource.includes("void generateDebrief({ summary, controller })"));
 
 const finishedHistory = createSummary("completed-history");

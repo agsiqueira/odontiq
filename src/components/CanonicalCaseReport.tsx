@@ -4,6 +4,7 @@ import { useUser } from "@clerk/nextjs";
 import { Check, Circle, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { pendingAttemptSave } from "@/lib/persistence/completedAttemptClient";
 import { LearnerCaseReport } from "@/components/LearnerCaseReport";
 import { Button } from "@/components/ui/button";
 import { getCaseById, getCaseDisplayLabel } from "@/lib/cases";
@@ -131,6 +132,8 @@ export function CanonicalCaseReport({
       let candidate: CompletedEncounterAttempt | null = null;
       let confirmedTranscript: ConversationMessage[] | null = null;
       try {
+        await pendingAttemptSave(attemptId)?.catch(() => undefined);
+        if (cancelled) return;
         let payload = await requestReport(attemptId);
         if (payload.caseId !== caseId) {
           throw new Error("server_report_case_mismatch");
@@ -319,6 +322,7 @@ export function CanonicalCaseReport({
   ) {
     return (
       <LearnerCaseReport
+        attemptId={attemptId}
         caseId={caseId}
         caseTitle={patientCase.openingStatement}
         patientName={patientCase.patientName}

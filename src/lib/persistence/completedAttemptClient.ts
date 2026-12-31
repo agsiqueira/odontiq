@@ -8,6 +8,11 @@ import { validatePersistedFacultyArtifacts } from "../facultyRubric/report/artif
 
 const inFlight = new Map<string, Promise<CompletedEncounterAttempt>>();
 
+// A learner may jump to a report before the first save has reached the server.
+export function pendingAttemptSave(attemptId: string) {
+  return inFlight.get(attemptId);
+}
+
 export function persistCompletedAttemptToServer(
   summary: CompletedEncounterAttempt,
 ) {
