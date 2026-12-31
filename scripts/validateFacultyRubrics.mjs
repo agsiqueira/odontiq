@@ -1337,17 +1337,24 @@ const semanticEvidenceByCriterion = {
 
 const mockSemanticGenerator = async (input) => {
   const context = JSON.parse(input.messages[0].content);
+  const visible = semanticMessages.filter(m => m.role === "student" || m.role === "patient");
+  const reference = id => context.transcript
+    ? context.transcript[visible.findIndex(m => m.id === id)].id : id;
 
   return {
     text: JSON.stringify({
       results: context.requestedCriteria.map((criterion) => {
-        const match = semanticEvidenceByCriterion[criterion.id];
+        const original = facultyRubrics.find(r => r.caseId === context.caseId)
+          .criteria.find(c => c.title === criterion.title);
+        const match = semanticEvidenceByCriterion[original.id];
 
         if (match) {
           return {
             criterionId: criterion.id,
             confidence: 0.92,
             ...match,
+            learnerEvidenceMessageIds: match.learnerEvidenceMessageIds.map(reference),
+            contextualPatientMessageIds: match.contextualPatientMessageIds.map(reference),
           };
         }
 
@@ -1380,12 +1387,15 @@ assert(
   "Unscored Case 1 cold-pain questions should not require semantic evaluation.",
 );
 assert(
-  semanticCase1.semanticEvaluations.some(
+  !semanticCase1.requestedCriterionIds.includes("C1-CF-003") &&
+  semanticCase1.mergedEvaluations.some(
     (evaluation) =>
       evaluation.criterionId === "C1-CF-003" &&
       evaluation.status === "met" &&
-      evaluation.evidence.some((item) => item.source === "student-message") &&
-      evaluation.evidence.some((item) => item.source === "patient-response"),
+      evaluation.evaluationMethod === "deterministic" &&
+      evaluation.evidence.length === 2 &&
+      evaluation.evidence.some(item => item.source === "student-message" && item.messageId === "s-swallow") &&
+      evaluation.evidence.some(item => item.source === "patient-response" && item.messageId === "p-swallow"),
   ),
   "Finding elicitation should cite both learner question and confirming patient response.",
 );

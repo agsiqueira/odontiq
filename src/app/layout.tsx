@@ -4,7 +4,8 @@ import { LocalEncounterStorageScope } from "@/components/LocalEncounterStorageSc
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "odontIQ",
+  title: process.env.ODONTIQ_ENV === "staging" ? "[STAGING] odontIQ" : "odontIQ",
+  robots: process.env.ODONTIQ_ENV === "staging" ? { index: false, follow: false } : undefined,
   description: "Dental virtual patient simulations",
 };
 

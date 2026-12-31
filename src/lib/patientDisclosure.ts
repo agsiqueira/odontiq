@@ -1,3 +1,4 @@
+import { asksToothPreference, focusedRequestFacts, completeClinicalRequests, isUnspecifiedFact } from "./patientClinicalRequests";
 import { patientRequestedText } from "./providerTurnScopes";
 import type { CaseData } from "../data/cases";
 import type { ConversationMessage } from "./conversationEngine";
@@ -41,6 +42,9 @@ export type PatientDisclosureState = {
   backgroundTurn?: BackgroundTurn;
   alreadyDisclosed: PatientDisclosureFact[];
   allowedThisTurn: PatientDisclosureFact[];
+  focusedRequest?: boolean;
+  // Explicitly requested unknowns are instructions for this answer only, never case facts.
+  unansweredTopics?: PatientDisclosureFact[];
   latestTopics: PatientDisclosureTopic[];
   isBroadQuestion: boolean;
   asksRestrictedClinicalInterpretation: boolean;
@@ -124,7 +128,8 @@ const QUESTION_INTENT_PATTERNS: Record<string, RegExp> = {
   biting: /\b(bite|biting|chew|chewing|tap|tapping|pressure)\b/i,
   percussion: /\b(?:tap|tapping|percussion|percuss)\w*\b/i,
   gum_palpation: /\b(?:gum|gums|gingiva|area|here|this)\b.*\b(?:press|pressure|palpat|touch|tender)\w*\b|\b(?:press|pressure|palpat|touch|tender)\w*\b.*\b(?:gum|gums|gingiva|area|here|this)\b/i,
-  pain_quality: /\b(?:what.*feel\w*|describe.*pain|(?:describe|how).*\b(?:tooth|pain)\b.*feel\w*|quality|throbb|sharp|dull|aching)\b/i,
+  // "Aching all over" asks about body aches, not the quality of dental pain.
+  pain_quality: /\b(?:what.*feel\w*|describe.*pain|(?:describe|how).*\b(?:tooth|pain)\b.*feel\w*|quality|throbb|sharp|dull|aching(?!\s+all\s+over\b))\b/i,
   pain_severity: /\b(how bad|how severe|severity|pain level|scale|rate|out of ten|\/10)\b/i,
   radiation: /\b(travel|radiat|spread anywhere|go anywhere|ear)\b/i,
   ibuprofen_tolerance: /\b(ibuprofen|advil|motrin|nsaid)\b.*\b(bother|upset|stomach|tolerat|reaction|contraindication|can (?:i|you) take|okay|safe)|\b(bother|upset|stomach|tolerat|reaction|contraindication|can (?:i|you) take|okay|safe)\b.*\b(ibuprofen|advil|motrin|nsaid)\b/i,
@@ -156,6 +161,7 @@ const OPEN_ENDED_PAIN_QUESTION_PATTERN =
   /\b(?:tell me about|describe|what has been happening with|what'?s been happening with)\b.{0,30}\b(?:pain|toothache|tooth pain)\b/i;
 const UNSUPPORTED_LIGHT_TRIGGER_QUESTION_PATTERN =
   /\b(?:bright\s+)?(?:sunlight|light)\b.{0,40}\b(?:pain|hurt|ache)\b|\b(?:pain|hurt|ache)\b.{0,40}\b(?:bright\s+)?(?:sunlight|light)\b/i;
+const CURRENT_MEDICATION_QUESTION_PATTERN = /\b(?:medications?|meds|medicines?)\s+(?:you\s+)?(?:currently\s+)?take\b|\b(?:what|which)\s+(?:medications?|meds|medicines?)\b/i;
 const SUPPORTED_COMPOUND_QUESTION_PATTERN =
   /\b(?:how long|when|start|begin|duration)\b.*\b(?:severity|severe|how bad|pain level|scale|rate)\b|\b(?:severity|severe|how bad|pain level|scale|rate)\b.*\b(?:how long|when|start|begin|duration)\b|\bcold\b.*\b(?:bite|biting|chew|chewing)\b|\b(?:bite|biting|chew|chewing)\b.*\bcold\b|\bfever\b.*\b(?:swell|swelling|swollen)\b|\b(?:swell|swelling|swollen)\b.*\bfever\b/i;
 
@@ -349,18 +355,28 @@ export function buildPatientDisclosureState({
   const disclosedFactIds = inferDisclosedFactIds({ facts, conversation });
   const requestedMessage = patientRequestedText(latestStudentMessage);
   const latestClassification = classifyQuestion(requestedMessage);
-  const backgroundTurn = interpretBackgroundTurn(requestedMessage, conversation, facts);
-  const selectedFacts = selectAllowedFacts({
+  const priorQuestion = [...conversation].reverse().find(m => m.role === "student")?.text ?? "";
+  const toothGoal = asksToothPreference(latestStudentMessage, priorQuestion)
+    ? facts.find(f => f.id.endsWith(".goal") && f.questionIntents.includes("patient_goal"))
+    : undefined;
+  const backgroundTurn = toothGoal ? undefined : interpretBackgroundTurn(requestedMessage, conversation, facts);
+  const focused = toothGoal ? [toothGoal] : focusedRequestFacts(requestedMessage, priorQuestion, caseData.metadata.id, facts);
+  const initialFacts = focused ?? selectAllowedFacts({
     caseId: caseData.metadata.id,
     facts,
     classification: latestClassification,
     disclosedFactIds,
     question: requestedMessage,
   });
+  const selectedFacts = latestClassification.providerMessageIntent === "question"
+    && !latestClassification.asksRestrictedClinicalInterpretation
+    && (!backgroundTurn || backgroundTurn.clinicalRequested)
+    ? completeClinicalRequests(requestedMessage, facts, initialFacts)
+    : initialFacts;
   const sourceIds = new Set(backgroundTurn?.requests.map(request => request.sourceId));
   const allowedFacts = backgroundTurn
     ? [...facts.filter(fact => sourceIds.has(fact.id)),
-      ...selectedFacts.filter(fact => fact.id.endsWith(".background-transportation-unknown")),
+      ...selectedFacts.filter(fact => fact.id.endsWith(".background-transportation-unknown") && backgroundTurn.requests.some(request => request.concept.startsWith("travel"))),
       ...facts.filter(fact => /\.access$/.test(fact.id) && /cannot afford|inability to pay/i.test(fact.text) && backgroundTurn.requests.some(request => request.concept === "payment_ability")),
       ...facts.filter(fact => /\.access$/.test(fact.id) && fact.questionIntents.includes("background_insurance") && backgroundTurn.requests.some(request => request.concept === "insurance" && request.subject === "patient")),
       ...(backgroundTurn.clinicalRequested || /\bappointment\b/i.test(requestedMessage) && !backgroundTurn.requests.some(request => request.concept.startsWith("travel")) ? selectedFacts.filter(fact => !fact.id.includes(".background-")) : [])]
@@ -374,7 +390,9 @@ export function buildPatientDisclosureState({
   return {
     backgroundTurn,
     alreadyDisclosed: alreadyDisclosed.map(publicFact),
-    allowedThisTurn: uniqueAllowedFacts.map(publicFact),
+    ...(focused?.length && !backgroundTurn ? { focusedRequest: true } : {}),
+    allowedThisTurn: uniqueAllowedFacts.filter(f => !isUnspecifiedFact(f)).map(publicFact),
+    unansweredTopics: uniqueAllowedFacts.filter(isUnspecifiedFact).map(publicFact),
     latestTopics: latestClassification.topics,
     isBroadQuestion: latestClassification.isBroadQuestion,
     asksRestrictedClinicalInterpretation:
@@ -757,7 +775,10 @@ export function selectAllowedFacts({
     classification.providerMessageIntent === "question"
       ? selectCaseSpecificAllowedFacts({
           caseId,
-          facts: facts.filter((fact) => !disclosedFactIds.has(fact.id)),
+          facts: facts.filter((fact) =>
+            !disclosedFactIds.has(fact.id) ||
+            (caseId === "case-05" && fact.id === "c5.med" && CURRENT_MEDICATION_QUESTION_PATTERN.test(question)),
+          ),
           question,
         })
       : undefined;
@@ -883,16 +904,22 @@ function selectCaseSpecificAllowedFacts({
     const normalizedQuestion = normalizeText(question);
     const timelineIds = new Set<string>();
     if (asksCase2DentalPainOnset(normalizedQuestion)) timelineIds.add("c2.duration");
-    if (QUESTION_INTENT_PATTERNS.systemic_timeline.test(question)) timelineIds.add("c2.systemic-timeline");
+    if (/\b(?:when|how long|start(?:ed)?|beg[ai]n)\b/.test(normalizedQuestion)
+      && QUESTION_INTENT_PATTERNS.systemic_timeline.test(question.replace(/\bwhen (?:you )?(?:chew|eat|bite)\w*\b/gi, ""))) timelineIds.add("c2.systemic-timeline");
     if (timelineIds.size > 0) return facts.filter((fact) => timelineIds.has(fact.id));
-    const airwayIds = new Set<string>();
-    if (/\b(?:swell|swelling|swollen|puffy|edema)\b/.test(normalizedQuestion)) airwayIds.add("c2.swelling");
-    if (/\b(?:breath|breathing|dyspnea)\b/.test(normalizedQuestion)) airwayIds.add("c2.breathing-negative");
-    if (/\b(?:swallow|swallowing|dysphagia)\b/.test(normalizedQuestion)) airwayIds.add("c2.liquids-positive");
-    if (/\b(?:voice|hoarse|hoarseness)\b/.test(normalizedQuestion)) airwayIds.add("c2.voice-negative");
-    if (/\b(?:drool|drooling)\b/.test(normalizedQuestion)) airwayIds.add("c2.drooling-negative");
-    if (/\b(?:mouth opening|open your mouth|trismus)\b/.test(normalizedQuestion)) airwayIds.add("c2.mouth-opening");
-    if (airwayIds.size > 0) return facts.filter((fact) => airwayIds.has(fact.id));
+    const symptomIds = new Set<string>();
+    if (/\b(?:swell|swelling|swollen|puffy|edema)\b/.test(normalizedQuestion)) symptomIds.add("c2.swelling");
+    if (/\b(?:breath|breathing|dyspnea)\b/.test(normalizedQuestion)) symptomIds.add("c2.breathing-negative");
+    if (/\b(?:swallow(?:ing)?|swallwing|dysphagia)\b/.test(normalizedQuestion)) symptomIds.add("c2.liquids-positive");
+    if (/\b(?:voice|hoarse|hoarseness)\b/.test(normalizedQuestion)) symptomIds.add("c2.voice-negative");
+    if (/\b(?:drool|drooling)\b/.test(normalizedQuestion)) symptomIds.add("c2.drooling-negative");
+    if (/\b(?:mouth opening|open your mouth|trismus)\b/.test(normalizedQuestion)) symptomIds.add("c2.mouth-opening");
+    const asksTemperature = QUESTION_INTENT_PATTERNS.temperature_checked.test(question);
+    if (!asksTemperature && /\bfevers?\b|\bfeverish\b/.test(normalizedQuestion)) symptomIds.add("c2.fever");
+    if (/\bchills?\b/.test(normalizedQuestion)) symptomIds.add("c2.chills");
+    if (/\b(?:weak|fatigue|fatigued|tired)\b/.test(normalizedQuestion)) symptomIds.add("c2.weak");
+    if (/\b(?:difficulty|trouble|hard|painful)\b.{0,25}\b(?:eat|eating|chew|chewing)\b/.test(normalizedQuestion)) symptomIds.add("c2.biting");
+    if (symptomIds.size > 0) return facts.filter((fact) => symptomIds.has(fact.id));
     if (QUESTION_INTENT_PATTERNS.allergies.test(question)) return facts.filter((fact) => fact.id === "c2.nkda");
     if (/\b(?:dose|how (?:often|frequently)|every how many hours)\b.*\b(?:ibuprofen|motrin|advil)\b|\b(?:ibuprofen|motrin|advil)\b.*\b(?:dose|how (?:often|frequently)|hours)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c2.med");
     if (/\b(?:initial|initially|at first|earlier)\b.*\b(?:pain|feel|felt|hot|cold)\b|\b(?:pain|feel|felt)\b.*\b(?:initial|initially|at first|earlier)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c2.thermal-history");
@@ -1013,7 +1040,12 @@ function selectCaseSpecificAllowedFacts({
   if (/\b(?:opioid|opioids|opiate|opiates|narcotic|narcotics|prescription painkillers?)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.opioid-negative");
   if (/\b(?:tylenol|acetaminophen)\b.*\b(?:before|already|home|arrival|coming in|taken|take)\b|\b(?:taken|take)\b.*\b(?:tylenol|acetaminophen)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.prior-acetaminophen-unknown");
   if (/\bantibiotics?\b.*\b(?:before|already|home|arrival|coming in|taken|take)\b|\b(?:taken|take)\b.*\bantibiotics?\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.prior-antibiotics-current-unknown");
-  if (/\b(?:surgery|surgeries|surgical history|operation)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.surgery-unknown");
+  const historyIds = new Set<string>();
+  if (/\b(?:surgery|surgeries|surgical history|operation)\b/.test(normalizedQuestion)) historyIds.add("c5.surgery-unknown");
+  if (QUESTION_INTENT_PATTERNS.medical_conditions.test(question)) historyIds.add("c5.healthy");
+  if (QUESTION_INTENT_PATTERNS.allergies.test(question)) historyIds.add("c5.nkda");
+  if (CURRENT_MEDICATION_QUESTION_PATTERN.test(normalizedQuestion)) historyIds.add("c5.med");
+  if (historyIds.size > 0) return facts.filter((fact) => historyIds.has(fact.id));
   if (/\b(?:root canal|nerve removed)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.root-canal-unknown");
   if (/\b(?:filling|restoration)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.filling-unknown");
   if (/\b(?:this|that|painful|current)\b.*\btooth\b.*\b(?:extract(?:ed|ion)|removed|pulled)\b/.test(normalizedQuestion)) return facts.filter((fact) => fact.id === "c5.painful-tooth-not-extracted");

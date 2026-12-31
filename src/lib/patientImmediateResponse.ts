@@ -1,3 +1,6 @@
+import { patientFactFallback } from "./patientFactFallback";
+import { getPatientQuestion } from "./patientQuestions/catalog";
+import { unknownAnswer } from "./patientClinicalRequests";
 import type { PatientDisclosureState } from "./patientDisclosure";
 import { case3ConsentResponse } from "./case3ConsentResponse";
 import { case1PlanAcknowledgement } from "./case1PlanAcknowledgement";
@@ -34,20 +37,56 @@ const CASE_4_DENTAL_INSURANCE_PATTERN = /\bdental insurance\b/i;
 const CASE_4_DENTAL_FOLLOW_UP_PATTERN = /\b(?:follow[- ]?up|appointment|referral|refer|help (?:me )?(?:find|finding|arrange)|find(?:ing)? (?:a )?dentist|arrange dental|need help)\b/i;
 const CASE_4_CURRENT_DENTIST_PATTERN = /\b(?:have|got|see)\b.{0,25}\b(?:a |your |my )?(?:regular )?dentist\b|\bwho is your dentist\b|\bregular dentist\b/i;
 
-export function patientImmediateResponse({
-  caseId,
-  message,
-  disclosureState,
-  emittedQuestionIds = [],
-  priorPatientDialogue = [],
-}: {
+type ImmediateInput = {
   caseId: string;
   message: string;
   disclosureState: PatientDisclosureState;
   emittedQuestionIds?: readonly string[];
   priorPatientDialogue?: readonly string[];
-}): string | undefined {
+};
+
+export function patientImmediateResponse(input: ImmediateInput): string | undefined {
+  return patientImmediateReply(input).text;
+}
+
+// An invitation can refer to a question in restored dialogue even when the
+// encounter has no corresponding emission record. Do not ask it again.
+export function patientImmediateReply(input: ImmediateInput) {
+  const { caseId, disclosureState, message, priorPatientDialogue } = input;
+  if (caseId === "case-02" && !disclosureState.backgroundTurn && !disclosureState.allowedThisTurn.length
+    && !disclosureState.unansweredTopics?.length && !message.slice(0, -1).includes("?")
+    && /(?:^|[.!]\s+)(?:what (?:other )?questions do you have|do you have any (?:other )?questions|any (?:other )?questions)[?.!]*$/i.test(message.trim())) {
+    const prior = getPatientQuestion("c2-antibiotic-effect-question");
+    if (prior && priorPatientDialogue?.at(-1)?.trim().endsWith(prior.text)) {
+      return {
+        text: "I was wondering how the antibiotic would help my tooth.",
+        restatesQuestion: true,
+      };
+    }
+  }
+  return { text: immediateAnswer(input), restatesQuestion: false };
+}
+
+function immediateAnswer({
+  caseId,
+  message,
+  disclosureState,
+  emittedQuestionIds = [],
+  priorPatientDialogue = [],
+}: ImmediateInput): string | undefined {
   if (isPatientConversationClosure(message)) return "You're welcome.";
+  if (disclosureState.focusedRequest) {
+    return patientFactFallback(disclosureState, message, disclosureState.allowedThisTurn);
+  }
+  if (disclosureState.unansweredTopics?.length) {
+    // Nothing about the patient is established for these symptoms. Do not
+    // invite the model to add another symptom, a cause or a new complaint.
+    if (!disclosureState.backgroundTurn && !disclosureState.allowedThisTurn.length) {
+      const answers = disclosureState.unansweredTopics.map(t => unknownAnswer(t.id));
+      if (answers.every(Boolean)) return answers.join(" ");
+    }
+    return undefined;
+  }
   const background = disclosureState.backgroundTurn;
   if (background && !background.clinicalRequested && background.requests.some(r => r.value === "unknown" || r.concept === "care_coordination")) return backgroundFallback(background);
   if (disclosureState.backgroundTurn && !(caseId === "case-04"
@@ -65,6 +104,9 @@ export function patientImmediateResponse({
   const consentResponse = case3ConsentResponse(caseId, message);
   if (consentResponse) return consentResponse;
 
+  // Do not let a canned single-topic answer bypass a compound request.
+  if (caseId === "case-03" && /\ballerg\w*/i.test(message)
+    && /\b(?:voice|fevers?|chills?|swallow\w*|breath\w*|surg\w*|medical (?:conditions?|history|problems?)|current medications?|medications? you take)\b/i.test(message)) return undefined;
   const case4ThermalResponse = case4GovernedThermalResponse(caseId, message);
   if (case4ThermalResponse) return case4ThermalResponse;
 

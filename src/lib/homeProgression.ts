@@ -1,3 +1,4 @@
+import { attemptStatus } from "./caseProgress";
 import type { OdontIQCase } from "./cases";
 import type {
   CompletedEncounterAttempt,
@@ -83,18 +84,24 @@ export function isCompletedAttemptPassing(
   hasValidArtifacts: (attempt: CompletedEncounterAttempt) => boolean =
     hasValidCanonicalArtifacts,
 ) {
-  if (
-    attempt.facultyReportGeneration?.status !== "complete" ||
-    attempt.facultyRubricEvaluation?.status !== "complete" ||
-    attempt.facultyRubricScore?.status !== "complete" ||
-    attempt.facultyRubricScore.percentage === null ||
-    attempt.facultyRubricScore.percentage < 84 ||
-    !attempt.facultyReport
-  ) {
-    return false;
-  }
+  return cachedAttemptStatus(attempt, hasValidArtifacts) === "passed";
+}
 
-  return hasValidArtifacts(attempt);
+export function cachedAttemptStatus(
+  attempt: CompletedEncounterAttempt,
+  hasValidArtifacts: (attempt: CompletedEncounterAttempt) => boolean = hasValidCanonicalArtifacts,
+) {
+  const score = attempt.facultyRubricScore;
+  const generation = attempt.facultyReportGeneration?.status;
+  const valid = generation === "complete" &&
+    attempt.facultyRubricEvaluation?.status === "complete" &&
+    score?.status === "complete" && attempt.facultyReport && hasValidArtifacts(attempt);
+  return attemptStatus({
+    generationStatus: generation?.toUpperCase().replace("-", "_") ?? "FAILED",
+    integrityStatus: valid ? "VALID" : "INVALID",
+    passed: score?.passStatus === "pass",
+    percentage: score?.percentage ?? null,
+  });
 }
 
 function hasValidCanonicalArtifacts(attempt: CompletedEncounterAttempt) {

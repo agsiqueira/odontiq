@@ -14,7 +14,7 @@ const expectedDialogueHashes: Record<string, string> = {
   "case-02": "9df5014bd6ce6cac24fbc3a198f6c4b26e16a1b406d12802f03045a1238d823e",
   "case-03": "f9332b4c417eb0a01f12d22d4473c41db912571fd5f84d46c8d4eac4fd2b9faa",
   "case-04": "8f944fe9e9f18b4c140e1746ed2ea76bca8a1baeefd53b615d6fb3d0da576f6f",
-  "case-05": "43551ee7e0bdbf0f98fea1ad7ae91583aafb06b24d671cfae5e052d81a8cf01e",
+  "case-05": "0635f4e2ecfa42f75de830339196cc1573ab9bdc547c8c3a7e29276d68b95529",
 };
 
 const globalIds = new Set<string>();
@@ -80,6 +80,12 @@ for (const rubric of facultyRubrics) {
   assert(neutral.every((criterion) => !comparisonIds.includes(criterion.id)), `${rubric.caseId} neutral report rows`);
 
   const caseData = loadCase(rubric.caseId)!;
+  if (rubric.caseId === "case-05") {
+    const access = caseData.conversation.scripted.find((line) => line.id === "c5-access");
+    assert(access, "Case 5 needs a scripted answer about access to care");
+    assert.match(access.response, /cannot pay anything for dental care/i,
+      "Case 5 must explicitly state that the patient cannot pay for dental care");
+  }
   const dialogueHash = createHash("sha256").update(JSON.stringify(caseData.conversation)).digest("hex");
   assert.equal(dialogueHash, expectedDialogueHashes[rubric.caseId], `${rubric.caseId} dialogue changed`);
 }

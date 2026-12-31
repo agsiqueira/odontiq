@@ -4,34 +4,32 @@ import { readFile } from "node:fs/promises";
 const readSource = (relativePath: string) =>
   readFile(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
-const [appShell, homePage, casesCarousel, bottomNavigation, onboarding] =
+const [appShell, homePage, cases, card, casesPage, reportsPage, onboarding] =
   await Promise.all([
     readSource("src/components/AppShell.tsx"),
     readSource("src/app/home/page.tsx"),
-    readSource("src/components/CasesCarousel.tsx"),
-    readSource("src/components/BottomNavigation.tsx"),
+    readSource("src/components/MyCases.tsx"),
+    readSource("src/components/PatientProfileCard.tsx"),
+    readSource("src/app/cases/page.tsx"),
+    readSource("src/app/reports/page.tsx"),
     readSource("src/components/EncounterOnboarding.tsx"),
   ]);
 
-for (const [name, source] of [
-  ["AppShell", appShell],
-  ["HomePage", homePage],
-] as const) {
-  assert.match(source, /max-w-\[30rem\][^"\n]*md:max-w-\[48rem\]/, `${name} must retain the phone width and add the tablet width at md.`);
-}
-
-assert.match(casesCarousel, /flex snap-x snap-mandatory/);
-assert.match(casesCarousel, /className="w-full shrink-0 snap-center"/);
-assert.doesNotMatch(casesCarousel, /(?:md|lg|xl):grid-cols-/);
-
-for (const destination of ["/home", "/cases", "/reports"]) {
-  assert.match(bottomNavigation, new RegExp(`href: "${destination}"`));
-}
-assert.match(bottomNavigation, /max-w-\[27rem\]/);
-assert.match(bottomNavigation, /h-14/);
-
+assert.match(appShell, /max-w-\[30rem\][^"\n]*md:max-w-\[48rem\]/);
+for (const legacy of [casesPage, reportsPage]) assert(legacy.includes('redirect("/home")'));
+assert.doesNotMatch(appShell + homePage + cases, /BottomNavigation|CasesCarousel|Case Library/);
+assert(homePage.includes('href="/settings"'));
+assert(homePage.includes("max-w-7xl"));
+assert(cases.includes("grid-cols-2") && cases.includes("md:grid-cols-3"));
+assert(cases.includes("lg:grid-cols-5") && cases.includes("lg:grid-cols-4"));
+assert(cases.includes("card !== expanded"));
+const compactCard = card.slice(card.indexOf("export function PatientProfileCard"), card.indexOf("function displayDate"));
+assert(compactCard.includes("<button"));
+assert(compactCard.includes("onSelect(card.caseId)"));
+assert.doesNotMatch(compactCard, /<Link|router\.push|openingStatement|\/api\/encounters/);
+assert(card.includes("Attempt history"));
+assert(card.includes('event.key === "Escape"'));
 assert.match(onboarding, /max-w-2xl/);
 assert.match(onboarding, /sm:grid-cols-2/);
 assert.match(onboarding, /size="lg"/);
-
-console.log("Tablet-first shell and case-selection validation passed.");
+console.log("Responsive My Cases shell and case-selection validation passed.");

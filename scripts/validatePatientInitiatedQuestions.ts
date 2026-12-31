@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 
+import { constrainQuestionClassification } from "../src/lib/patientQuestions/eligibility";
+import { loadCase } from "../src/data/cases";
+
 import {
   PATIENT_QUESTION_CATALOG,
   getPatientQuestion,
@@ -50,6 +53,22 @@ function classification(
     evidenceAliases: ["patient-draft"],
     evidenceMessageIds: ["patient-draft-id"],
   };
+}
+
+// A transcript can be restored before the once-only state is available.
+// Only the patient's own scripted request suppresses a new request.
+for (const role of ["patient", "student"] as const) {
+  const original = classification("case-05", { patientPainDescribed: true });
+  const constrained = constrainQuestionClassification({
+    classification: original,
+    conversation: [{ role, id: "prior", timestamp: "", text: "It hurts. " + expectedText["c5-antibiotic-request"] }],
+    studentMessage: "How bad is the pain?",
+    patientResponse: "The pain is nine out of ten.",
+    facts: loadCase("case-05")!.supportingInfo.patientFacts ?? [],
+  });
+  const turn = applyPatientQuestionClassification({ caseId: "case-05", classification: constrained });
+  assert.equal(turn.selectedQuestionId, role === "patient" ? undefined : "c5-antibiotic-request");
+  assert.equal(original.detectedEvents.patientPainDescribed, true);
 }
 
 const simpleCases: Array<{
@@ -354,6 +373,8 @@ const studentSupportedCase1Evidence = parsePatientQuestionClassification({
 assert(studentSupportedCase1Evidence.success);
 
 for (const unrelatedStudentMessage of [
+  "Do you have any medical problems or surgical history?",
+  "Have you had any operations, and what medications do you take?",
   "When did the tooth pain and swelling begin, and how severe is the pain?",
   "Are you having trouble breathing or swallowing now, and have you had a fever?",
   "What medications are you taking, and do you have allergies?",

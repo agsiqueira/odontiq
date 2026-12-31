@@ -19,8 +19,7 @@ for (const requiredLearnerText of [
   "Areas for Improvement",
   "Consultation Transcript",
   "Download PDF Report",
-  "Try Another Case",
-  "Return Home",
+  "Back to My Cases",
 ]) {
   assert(
     learnerSource.includes(requiredLearnerText),

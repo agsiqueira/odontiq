@@ -204,6 +204,7 @@ assert(mentorSource.includes("ensureCanonicalFacultyArtifacts({ caseId, attemptI
 assert(mentorSource.includes("void generateDebrief({ summary, controller })"));
 
 const finishedHistory = createSummary("completed-history");
+finishedHistory.serverEncounterId = "finished-encounter";
 persist(finishedHistory);
 const activeSnapshot: LocalEncounterSnapshot = {
   caseId,
@@ -227,7 +228,22 @@ const activeSnapshot: LocalEncounterSnapshot = {
     updatedAt: "2026-07-12T17:00:00.000Z",
   },
 };
+// Simulate a delayed autosave from an older client after finishing.
+const delayedSnapshot: LocalEncounterSnapshot = {
+  ...activeSnapshot,
+  serverEncounterId: finishedHistory.serverEncounterId,
+  encounterEvents: [{ type: "finish_consultation_clicked", timestamp: finishedHistory.savedAt }],
+};
+writeEncounterSnapshot(delayedSnapshot);
+assert.equal(readEncounterSnapshot(caseId), null, "A completed encounter cannot resume as a retry.");
+writeEncounterSnapshot({ ...delayedSnapshot, serverEncounterId: "other-encounter" });
+assert.equal(readEncounterSnapshot(caseId)?.serverEncounterId, "other-encounter");
+writeEncounterSnapshot({ ...delayedSnapshot, encounterEvents: [
+  { type: "finish_consultation_clicked", timestamp: "2026-07-12T17:01:00.000Z" },
+] });
+assert(readEncounterSnapshot(caseId), "An unconfirmed finish must not lose the local draft.");
 writeEncounterSnapshot(activeSnapshot);
+assert(readEncounterSnapshot(caseId), "A new draft after a completed attempt must remain resumable.");
 removeEncounterSnapshot(caseId);
 assert.equal(readEncounterSnapshot(caseId), null, "Retry must not restore a prior snapshot.");
 assert(

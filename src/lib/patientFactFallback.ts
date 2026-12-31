@@ -1,3 +1,4 @@
+import { unknownAnswer } from "./patientClinicalRequests";
 import type { PatientDisclosureState } from "./patientDisclosure";
 import { requiredFactsForTurn } from "./patientTurnFacts";
 import { backgroundFallback } from "./patientBackgroundTurn";
@@ -30,6 +31,29 @@ export function patientFactFallback(
   }
   const requiredIds = new Set(requiredFactsForTurn(disclosureState, studentMessage, canonicalFacts).map((fact) => fact.id));
   const fallbacks: Readonly<Record<string, string>> = {
+    "c1.pain": "It started as a dull toothache and got worse quickly, even with the over-the-counter medicine.",
+    "c2.thermal-history": "At first, hot and cold things made my tooth hurt. Now it hurts all the time.",
+    "c1.fever": "I've felt feverish and hot.",
+    "c1.chills": "I've had chills.",
+    "c1.dysphagia": "It's very difficult to swallow.",
+    "c1.liquids": "I can't swallow liquids normally.",
+    "c1.dyspnea": "I feel short of breath.",
+    "c1.voice": "My voice sounds muffled.",
+    "c1.drooling": "I'm drooling.",
+    "c1.biting": "Biting on that tooth hurt, so I've avoided it.",
+    "c2.weak": "I've been feeling weak and very tired.",
+    "c5.healthy": "I'm generally healthy and have no medical problems.",
+    "c5.no-fever": "I haven't had a fever.",
+    "c5.swallowing": "I have no trouble swallowing.",
+    "c5.breathing": "I have no trouble breathing.",
+    "c5.voice": "My voice is normal.",
+    "c5.no-swelling": "I haven't had any swelling in my face or gums.",
+    "c5.no-drainage": "I haven't noticed pus or drainage.",
+    "c5.chewing": "Chewing on that side is uncomfortable.",
+    "c5.biting": "Biting or tapping the tooth causes slight discomfort.",
+    "c5.dental-history": "My last dental visit was about five years ago for an upper tooth extraction. I've had cavities.",
+    "c5.access": "I don't have insurance and can't pay anything for dental care. I'd prefer a free clinic.",
+    "c5.goal": "I'd like to save the tooth if possible.",
     "c2.duration": "It has been getting worse for seven days.",
     "c3.duration": "It has been getting worse for three days.",
     "c4.duration": "The returned pain has been getting worse for five days.",
@@ -38,13 +62,13 @@ export function patientFactFallback(
     "c3.pain-quality": "The pain is constant and throbbing.",
     "c3.pain-severity": "The pain is eight out of ten.",
     "c3.radiation": "It travels toward my right ear.",
-    "c3.biting": "Yes, biting or chewing on that tooth causes sharp pain.",
+    "c3.biting": "Yes, biting or chewing on that tooth causes severe pain.",
     "c3.swelling": "The lower-right side of my face feels a little puffy.",
     "c3.no-fever": "No, I have not had a fever.",
     "c3.mouth-opening": "I can open my mouth normally.",
     "c3.breathing": "No, I have no trouble breathing.",
     "c3.swallowing": "No, I have no trouble swallowing.",
-    "c3.voice": "No, my voice has not changed; it is normal.",
+    "c3.voice": "My voice is normal.",
     "c3.ulcers": "I have a history of stomach ulcers.",
     "c3.pepcid": "I take Pepcid as needed.",
     "c3.ibuprofen": "Ibuprofen upsets my stomach, so I avoid it.",
@@ -84,7 +108,10 @@ export function patientFactFallback(
     "c1.initial-severity": "At first, the pain was about three out of ten.",
     "c1.severity": "The pain is eight out of ten now.",
     "c1.airway-duration": "The swallowing trouble and shortness of breath when lying down started about twelve hours ago.",
-    "c1.swelling-location": "The swelling is on both sides under my jaw.",
+    "c1.swelling-location": "The swelling is on both sides under my jaw and under my tongue.",
+    "c1.swelling-progression": "The swelling has gotten worse quickly.",
+    "c1.noisy-breathing": "My breathing has started making a slight noise.",
+    "c1.tongue": "My tongue feels pushed up.",
     "c1.upright-breathing": "No, I am not short of breath while sitting upright.",
     "c1.dyspnea-supine": "Yes, I become short of breath and feel like I am choking when I lie flat.",
     "c1.home-temperature": "No, I did not measure my temperature at home, so I do not know an exact number.",
@@ -105,12 +132,15 @@ export function patientFactFallback(
     "c2.location": "The painful tooth is the back upper-right molar.",
     "c2.systemic-timeline": "The fever, chills, tiredness, and increasing right-cheek swelling started about twenty-four hours ago.",
     "c2.severity": "The pain is eight out of ten now.",
+    "c2.fever": "I have been feeling feverish.",
+    "c2.chills": "I have had chills.",
+    "c2.biting": "Chewing hurts, and the tooth is very painful to touch.",
     "c2.breathing-negative": "No, I am not having trouble breathing.",
     "c2.liquids-positive": "Yes, I can swallow liquids.",
     "c2.voice-negative": "No, my voice has not changed; it sounds normal.",
     "c2.drooling-negative": "No, I am not drooling.",
     "c2.mouth-opening": "I can open my mouth, but it is uncomfortable.",
-    "c2.healthy": "My health is generally excellent, and I do not have any known medical problems.",
+    "c2.healthy": "I am generally healthy with no known medical problems.",
     "c2.med": "I take Motrin or Advil, 400 milligrams as needed, about every six hours.",
     "c2.ibuprofen": "I can take ibuprofen and have no known contraindication to it.",
     "c2.opioid": "No, I have no history of opioid use, misuse, or abuse.",
@@ -160,7 +190,7 @@ export function patientFactFallback(
     "c4.last-dentist": "The last time I saw a dentist was about five years ago.",
     "c4.access": "I do not have dental insurance or a dentist I can see now, so arranging care will take time.",
     "c4.goal": "Yes, I want to save the tooth if possible.",
-    "c4.surgery-unknown": "I'm not sure.",
+    "c4.surgery-unknown": "I'm not sure about my surgical history.",
     "c4.ibuprofen-frequency-unknown": "I took 400 milligrams as needed, but I don't remember an exact schedule or number of doses.",
     "c4.prior-acetaminophen-unknown": "I don't remember whether I took Tylenol before coming in.",
     "c4.prior-antibiotics-unknown": "I don't remember whether I took antibiotics before coming in.",
@@ -169,6 +199,10 @@ export function patientFactFallback(
     "c4.temperature-unknown": "I haven't had a fever, but I don't know an exact temperature.",
     "c4.diagnosis-unknown": "I don't know the diagnosis; I just know the tooth hurts badly when I bite.",
     "c4.tooth-percentage-unknown": "I don't know what percentage of the tooth remains.",
+    "c5.spontaneous": "It can start hurting on its own.",
+    "c5.nocturnal": "It wakes me up at night.",
+    "c5.severity": "The pain is nine out of ten.",
+    "c5.med": "I have been taking ibuprofen, 400 milligrams as needed, but it hasn't helped enough.",
     "c5.nkda": "I have no known drug allergies.",
     "c5.smoking": "I smoke about half a pack of cigarettes per day.",
     "c5.ibuprofen-frequency-unknown": "I take 400 milligrams as needed, but I don't know an exact frequency.",
@@ -176,7 +210,7 @@ export function patientFactFallback(
     "c5.prior-antibiotics-current-unknown": "I don't remember taking an antibiotic for this episode before coming in.",
     "c5.ibuprofen-suitable": "I have no known reason that I cannot take ibuprofen.",
     "c5.opioid-negative": "No, I have no history of opioid use, misuse, or abuse.",
-    "c5.surgery-unknown": "I'm not sure.",
+    "c5.surgery-unknown": "I'm not sure about my surgical history.",
     "c5.alcohol": "I drink alcohol occasionally.",
     "c5.illicit-drugs-negative": "No, I do not use illicit drugs.",
     "c5.painful-tooth-not-extracted": "No, the painful tooth is still there; the tooth pulled five years ago was an upper tooth.",
@@ -191,8 +225,10 @@ export function patientFactFallback(
   const sources = [...canonicalFacts, ...disclosureState.allowedThisTurn, ...disclosureState.alreadyDisclosed];
   for (const id of requiredIds) {
     if (mappedIds.has(id) || id.includes(".background-")) continue;
+    const answer = unknownAnswer(id);
     const fact = sources.find(f => f.id === id);
-    if (fact) selected.push(patientFactSentence(fact.text));
+    if (answer) selected.push(answer);
+    else if (fact) selected.push(patientFactSentence(fact.text));
   }
   selected.push(...residenceFallback(disclosureState.allowedThisTurn));
   selected.push(...transportationFallback(disclosureState.allowedThisTurn));

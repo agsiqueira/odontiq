@@ -96,4 +96,19 @@ for (const id of ["C5-IG-007", "C5-IG-008", "C5-IG-009", "C5-IG-010", "C5-IG-011
 assert(!rubric.criteria.some((criterion) => criterion.acceptedConcepts?.some((concept) => /hot sensitivity|radiat|pregnan|postpon/i.test(concept))));
 assert(rubric.criteria.filter((criterion) => criterion.id !== "C5-EX-001" && criterion.id.startsWith("C5-EX-")).every((criterion) => criterion.evaluationMode === "clinical-statement"));
 
+const historyQuestion = "Do you have any other past medical history, surgical history, medications you currently take, allergies to medications?";
+const history = buildPatientDisclosureState({
+  caseData,
+  conversation: [{
+    id: "prior-medication",
+    role: "patient",
+    text: "I take ibuprofen 400 mg as needed, but it hasn't helped enough.",
+    timestamp: "2026-10-27T00:00:00.000Z",
+  }],
+  latestStudentMessage: historyQuestion,
+});
+for (const id of ["c5.healthy", "c5.surgery-unknown", "c5.med", "c5.nkda"]) {
+  assert.ok(history.allowedThisTurn.some((fact) => fact.id === id), `Compound history question must surface ${id}`);
+}
+
 console.log("Case 5 irreversible-pulpitis validation passed.");

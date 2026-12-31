@@ -148,6 +148,12 @@ async function main() {
     encounterComponent.indexOf("const completeConsultation"),
     encounterComponent.indexOf("const requestFinishConsultation"),
   );
+  assert.match(completion, /isSyncingEncounterRef\.current/);
+  assert.match(
+    encounterComponent,
+    /disabled=\{isSyncingEncounter \|\| isGeneratingPatientResponse \|\| isCompleting\}\s+onClick=\{requestFinishConsultation\}/,
+    "Finish must wait for the resumed server session and any outstanding reply.",
+  );
   assert(completion.indexOf("syncService.flush") < completion.indexOf("/complete"));
 
   service.destroy();

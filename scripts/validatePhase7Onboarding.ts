@@ -50,6 +50,12 @@ assert.doesNotMatch(
   "Onboarding must not reveal clinical answers or scoring details.",
 );
 
+const exam = encounterOnboardingContent.steps[1];
+assert.match(exam.description, /Select Exam\b/);
+assert.match(exam.desktopDescription, /Examination on the right/);
+assert.match(exam.desktopDescription, /Images.*preview.*Enlarge/);
+assert.doesNotMatch(exam.desktopDescription, /Select Exam\b/i);
+
 const componentSource = readFileSync(
   resolve("src/components/EncounterOnboarding.tsx"),
   "utf8",
@@ -60,7 +66,7 @@ assert.match(componentSource, /aria-busy=/);
 assert.match(componentSource, /autoFocus/);
 assert.match(componentSource, /disabled=\{isStarting\}/);
 assert.match(componentSource, /role="alert"/);
-assert.match(componentSource, /href="\/cases"/);
+assert.match(componentSource, /href="\/home"/);
 
 const experienceSource = readFileSync(
   resolve("src/components/EncounterExperience.tsx"),

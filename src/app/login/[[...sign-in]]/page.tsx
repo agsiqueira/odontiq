@@ -6,6 +6,11 @@ export default function LoginPage() {
     <main className="min-h-dvh bg-[var(--color-background)] px-4 py-8 text-[var(--color-text-primary)]">
       <section className="mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-[26rem] flex-col justify-center">
         <div className="mb-8 text-center">
+          {process.env.ODONTIQ_ENV === "staging" ? (
+            <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <strong>OdontIQ staging</strong> · Use simulated cases only. Test sessions are separate from course records.
+            </p>
+          ) : null}
           <Image
             src="/odontIQ-logo.svg"
             alt="odontIQ"

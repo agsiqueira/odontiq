@@ -1,3 +1,6 @@
+import { statementEvidence } from "./statementEvidence";
+import { historyEvidence } from "./historyEvidence";
+import { painHistoryExchange } from "./painHistory";
 import { facultyRubrics } from "../caseRubrics";
 import type { FacultyRubricCriterion } from "../types";
 import {
@@ -45,6 +48,7 @@ export function evaluateDeterministicFacultyCriteria(
         caseId: rubric.caseId,
         criterion,
         coveredChecklistIds,
+        messages: normalizedInput.messages,
         encounterEvents,
       }),
     )
@@ -112,11 +116,13 @@ function evaluateCriterionDeterministically({
   caseId,
   criterion,
   coveredChecklistIds,
+  messages,
   encounterEvents,
 }: {
   caseId: string;
   criterion: FacultyRubricCriterion;
   coveredChecklistIds: Set<string>;
+  messages: FacultyEvaluationInput["messages"];
   encounterEvents: FacultyEvaluationEvent[];
 }) {
   if (isExpectedCaseState(criterion)) {
@@ -125,6 +131,34 @@ function evaluateCriterionDeterministically({
 
   if (criterion.expectation === "neutral") {
     return undefined;
+  }
+
+  const supported = historyEvidence(criterion.id, messages) ?? statementEvidence(criterion.id, messages);
+  if (supported?.evidence.length && criterion.expectation === "required") {
+    return createDeterministicEvaluation({
+      caseId, criterion, status: "met", confidence: 0.95,
+      evidence: supported.evidence.map(m => ({
+        source: m.role === "student" ? "student-message" : "patient-response",
+        messageId: m.id, excerpt: m.content,
+      })),
+      rationale: supported.rationale,
+    });
+  }
+
+  // Only confirmed exchanges are resolved before semantic batching.
+  // Keep broader history items (including pain intensity) independent.
+  const pair = painHistoryExchange(criterion.name, messages);
+  if (pair && criterion.evaluationMode === "finding-elicitation" && criterion.expectation === "required") {
+    return createDeterministicEvaluation({
+      caseId, criterion, status: "met", confidence: 0.95,
+      evidence: [
+        { source: "student-message", messageId: pair.question.id, excerpt: pair.question.content },
+        { source: "patient-response", messageId: pair.reply.id, excerpt: pair.reply.content },
+      ],
+      rationale: criterion.name === "elicited-throbbing-pain"
+        ? "The student asked about pain quality and the patient confirmed throbbing pain."
+        : "The student asked about nighttime symptoms or sleep and the patient confirmed disrupted sleep.",
+    });
   }
 
   if (!isFullyDeterministicCriterion(criterion)) {

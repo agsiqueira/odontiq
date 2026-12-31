@@ -1,3 +1,4 @@
+import { acknowledgesUnknown, isUnspecifiedFact } from "./patientClinicalRequests";
 import type { PatientDisclosureFact } from "./patientDisclosure";
 import { patientInstructionLeakage } from "./patientInstructionLeakage";
 import { expressesTransportationFact, hasTransportationUncertainty } from "./patientTransportation";
@@ -35,7 +36,20 @@ export function assessPatientOutputIntegrity(
     return { valid: false, reason: "repeated response block" };
   }
 
-  const missingRequiredFact = requiredFacts.find((fact) => !expressesRequiredFact(spokenText, fact));
+  // A follow-up question cannot serve as evidence for the patient's own answer.
+  const statements = spokenText.split(/(?<=[.!?])\s+/).filter(s => !s.endsWith("?")).join(" ").replace(/[’‘]/g, "'");
+  if (requiredFacts.length && requiredFacts.every(isUnspecifiedFact)) {
+    // An opening complaint is unrelated evidence on a focused unknown-only turn.
+    const extra = statements.split(/[.!?;]|\b(?:but|however)\b/i).some(clause =>
+      /\b(?:tooth|jaw|pain|swoll\w*|chew\w*|feeling (?:really )?(?:sick|terrible)|i feel (?:really )?(?:sick|terrible))\b/i.test(clause)
+      && !/\b(?:body|muscle|throat) pain\b/i.test(clause));
+    if (extra) return { valid: false, reason: "unrequested complaint on an uncertainty question" };
+  }
+  const missingRequiredFact = requiredFacts.find((fact) => {
+    if (requiredFacts.length === 1 && fact.id.endsWith(".surgery-unknown") &&
+      /^i(?:'m| am) not sure[.!]?$/i.test(statements)) return false;
+    return !expressesRequiredFact(statements, fact);
+  });
   if (missingRequiredFact) return { valid: false, reason: `missing required fact ${missingRequiredFact.id}` };
 
   const contradiction = findStableFactContradiction(
@@ -47,6 +61,41 @@ export function assessPatientOutputIntegrity(
 }
 
 export function expressesRequiredFact(response: string, fact: PatientDisclosureFact): boolean {
+  const unknown = acknowledgesUnknown(response, fact.id);
+  if (unknown !== undefined) return unknown;
+
+  // Match polarity within one statement. A negative answer to a different
+  // question must not negate a positive symptom in the next sentence.
+  if (/^c1\.(?:dysphagia|dyspnea|voice|drooling)$/.test(fact.id)) {
+    const marker: Record<string, RegExp> = {
+      "c1.dysphagia": /\bswallow\w*\b/i,
+      "c1.dyspnea": /\b(?:breath(?:ing|e)?|dyspnea)\b/i,
+      "c1.voice": /\b(?:voice|muffled|changed)\b/i,
+      "c1.drooling": /\bdrool\w*\b/i,
+    };
+    const clauses = response.split(/[.!?;]|\b(?:but|however|and I)\b/i).filter(c => marker[fact.id].test(c));
+    const denied = clauses.some(c => !/\b(?:upright|sitting)\b/i.test(c)
+      && /\b(?:no|not|never|without|don't|didn't|isn't|hasn't|haven't|den(?:y|ied)|normal(?:ly)?|unchanged|fine|easily)\b/i.test(c));
+    if (denied) return false;
+  }
+  if (/^c1\.(?:tongue|noisy-breathing|swelling-progression)$/.test(fact.id)) {
+    const marker = fact.id === "c1.tongue" ? /\btongue\b/i
+      : fact.id === "c1.noisy-breathing" ? /\b(?:noise|noisy|stridor)\b/i : /\b(?:swelling|swollen)\b/i;
+    const clauses = response.split(/[.!?;]|\b(?:but|however|and I)\b/i).filter(s => marker.test(s));
+    if (clauses.some(c => /\b(?:no|not|never|without|don't|isn't|hasn't|haven't|normal|unchanged|unsure)\b/i.test(c))) return false;
+  }
+  const positive: Record<string, RegExp> = {
+    fever: /\bfever(?:ish|s)?\b/i,
+    chills: /\b(?:chills?|shiver(?:ing|ed)?)\b/i,
+    weak: /\b(?:weak(?:ness)?|fatigu(?:e|ed)|tired|exhausted)\b/i,
+    biting: /\b(?:chew\w*|bit(?:e|ing)|eat(?:ing)?)\b.{0,42}\b(?:hurt\w*|pain\w*|tender|uncomfortable|difficult|hard|tough)\b|\b(?:hurt\w*|pain\w*|tender|uncomfortable|difficult|hard|trouble)\b.{0,42}\b(?:chew\w*|bit(?:e|ing)|eat(?:ing)?)\b/i,
+  };
+  const symptom = /^c[12]\.(fever|chills|weak|biting)$/.exec(fact.id)?.[1];
+  if (symptom) {
+    const relevant = response.split(/[.!?;]|\b(?:but|however|and I)\b/i).filter(clause => positive[symptom].test(clause));
+    return relevant.length > 0 && relevant.every(clause =>
+      !/\b(?:no|not|never|without|unsure|den(?:y|ied)|haven't|don't|isn't|hasn't|doesn't|didn't|can't)\b/i.test(clause));
+  }
   const transportation = expressesTransportationFact(response, fact);
   if (transportation !== undefined) return transportation;
   const county = residenceCounty(fact);
@@ -56,6 +105,27 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
       && !new RegExp(`\\b(?:not|don't|do not)\\b[^.!?]{0,30}\\b(?:live|living|reside)\\b[^.!?]{0,25}${escaped}`, "i").test(response);
   }
   const rules: Readonly<Record<string, RegExp>> = {
+    "c1.tongue": /\btongue\b[^.!?]{0,32}\b(?:raised|elevated|higher|up(?:ward|wards)?)\b/i,
+    "c1.noisy-breathing": /\b(?:noisy breathing|stridor|breath\w*\b[^.!?]{0,40}\b(?:noise|noisy)|noise\b[^.!?]{0,30}\bbreath\w*)\b/i,
+    "c1.swelling-progression": /\b(?:swell\w*|swollen)\b[^.!?]{0,44}\b(?:worse|increas\w*|spread\w*|progress\w*|bigger)\b/i,
+    "c1.pain": /\bdull\b[^.!?]{0,30}\b(?:ache|toothache|pain)\b[^.!?]{0,50}\b(?:worse|worsened|progressed)\b/i,
+    "c2.thermal-history": /\b(?:at first|earlier|used to|initially)\b[^.!?]*\bcold\b[^!?]*\b(?:now|constant)\b[^!?]*\b(?:all the time|constant|nonstop|always)\b/i,
+    "c1.dysphagia": /\b(?:hard|trouble|difficult\w*)\b[^.!?]{0,25}\bswallow\w*|\bswallow\w*\b[^.!?]{0,22}\b(?:hard|difficult)\b/i,
+    "c1.liquids": /\b(?:can't|cannot|trouble|difficulty|hard)\b[^.!?]{0,30}\bswallow\w*\b[^.!?]{0,25}\b(?:liquids?|water|drinks?)\b/i,
+    "c1.dyspnea": /\b(?:short of breath|shortness of breath|trouble breathing|hard to breathe|difficulty breathing|struggling to breathe)\b/i,
+    "c1.voice": /\b(?:voice|sound)\b[^.!?]{0,32}\bmuffled\b|\bmuffled voice\b/i,
+    "c1.drooling": /\bdrool(?:ing)?\b/i,
+    "c5.healthy": /\b(?:healthy|no (?:known )?(?:medical|health) (?:conditions|problems|issues))\b/i,
+    "c5.no-fever": /\b(?:no|not|haven't|don't|never|without)\b[^.!?;]{0,30}\bfever(?:ish)?\b/i,
+    "c5.no-swelling": /\b(?:no|not|haven't|don't|without)\b[^.!?;]{0,32}\b(?:swollen|swelling)\b/i,
+    "c5.no-drainage": /\b(?:no|not|haven't|don't|without)\b[^.!?;]{0,32}\b(?:drainage|pus)\b/i,
+    "c5.swallowing": /\b(?:no|not|don't|without)\b[^.!?;]{0,30}\b(?:trouble|difficulty)\b[^.!?;]{0,24}\bswallowing\b|\b(?:can swallow|swallowing is) (?:normally|normal|fine)\b/i,
+    "c5.breathing": /\b(?:no|not|don't|without)\b[^.!?;]{0,30}\b(?:short of breath|(?:trouble|difficulty) (?:\w+ ){0,3}breathing)\b|\b(?:can breathe|breathing is) (?:normally|normal|fine)\b/i,
+    "c5.voice": /\bvoice\b[^.!?;]{0,25}\b(?:normal|unchanged|has not changed|hasn't changed|is the same)\b|\bno (?:change in (?:my )?voice|voice changes?)\b/i,
+    "c5.med": /\b(?:ibuprofen|advil|motrin)\b[^.!?]{0,35}\b400\s*(?:mg|milligrams?)\b|\b400\s*(?:mg|milligrams?)\b[^.!?]{0,30}\b(?:ibuprofen|advil|motrin)\b/i,
+    "c5.dental-history": /\b(?:five|5) years? ago\b/i,
+    "c5.access": /\b(?:can't|cannot|unable to|no money to)\b[^.!?]{0,24}\b(?:afford|pay)\b/i,
+    "c5.goal": /\b(?:save|keep)\b[^.!?]{0,20}\btooth\b/i,
     "c5.constant": /\b(?:constant|all the time|won't go away|doesn't go away)\b/i,
     "c5.quality": /\b(?:deep|throbbing)\b/i,
     "c5.severity": /\b(?:nine|9)\s*(?:\/|out of)\s*(?:ten|10)\b|^\s*(?:nine|9)[.!]?\s*$|\bsevere\b/i,
@@ -85,7 +155,7 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
     "c4.no-swelling": /\b(?:no|not|haven't|have not)\b.{0,35}\b(?:face|facial)?\s*(?:swollen|swelling)\b|\bface\b.{0,20}\b(?:is not|isn't)\b.{0,10}\bswollen\b/i,
     "c4.no-drainage": /\b(?:no|not|haven't|have not)\b.{0,35}\b(?:pus|purulence|drainage)\b/i,
     "c4.no-gum-swelling": /\b(?:no|not)\b.{0,35}\b(?:gum|gingival)?\s*(?:swelling|abscess|purulence|fluctuance)\b/i,
-    "c4.no-fever": /\b(?:no|not|haven't|have not)\b.{0,35}\b(?:fever|chills)\b/i,
+    "c4.no-fever": /\b(?:no|not|haven't|have not|don't)\b[^.!?]{0,35}\b(?:fever\w*[^.!?]{0,30}chills?|chills?[^.!?]{0,30}fever)\b/i,
     "c4.swallowing": /\b(?:no|not|don't|do not)\b.{0,35}\b(?:trouble|difficulty)\b.{0,15}\bswallowing\b/i,
     "c4.drooling": /\b(?:no|not|don't|do not|am not)\b.{0,25}\bdrool(?:ing)?\b/i,
     "c4.breathing": /\b(?:no|not|don't|do not|am not)\b.{0,35}\b(?:short of breath|trouble breathing|difficulty breathing)\b/i,
@@ -101,7 +171,6 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
     "c4.last-dentist": /\b(?:dentist|dental visit)\b.{0,35}\b(?:five|5)\s+years?\b|\b(?:five|5)\s+years?\b.{0,35}\b(?:dentist|dental visit)\b/i,
     "c4.access": /\buninsured\b|\b(?:no|don't have|do not have|lost)\b.{0,30}\b(?:dental )?insurance\b|\b(?:no|don't have|do not have)\b.{0,35}\bdentist\b.{0,30}\b(?:see|access|available|now)\b|\b(?:arranging|getting)\b.{0,30}\bdental care\b.{0,30}\b(?:take time|a while)\b/i,
     "c4.goal": /\b(?:want|would like|hope)\b.{0,25}\bsave\b.{0,15}\btooth\b/i,
-    "c4.surgery-unknown": /\b(?:not sure|unsure|don't know|do not know)\b/i,
     "c4.ibuprofen-frequency-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,55}\b(?:schedule|frequency|number of doses|how often)\b/i,
     "c4.prior-acetaminophen-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,45}\b(?:tylenol|acetaminophen)\b/i,
     "c4.prior-antibiotics-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,45}\bantibiotics?\b/i,
@@ -117,7 +186,6 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
     "c5.prior-antibiotics-current-unknown": /\b(?:don't remember|do not remember|not sure|unsure)\b.{0,55}\bantibiotics?\b/i,
     "c5.ibuprofen-suitable": /\b(?:no (?:known )?(?:contraindication|reason)|can (?:safely )?take)\b.{0,35}\b(?:ibuprofen|advil|motrin)\b/i,
     "c5.opioid-negative": /\b(?:no|not|never|haven't|have not)\b.{0,55}\b(?:opioids?|opiates?|narcotics?|misus(?:e|ed)|abus(?:e|ed))\b/i,
-    "c5.surgery-unknown": /\b(?:not sure|unsure|don't know|do not know)\b/i,
     "c5.alcohol": /\b(?:occasional|occasionally)\b.{0,25}\b(?:alcohol|drink)\b|\b(?:alcohol|drink)\b.{0,25}\b(?:occasional|occasionally)\b/i,
     "c5.illicit-drugs-negative": /\b(?:no|not|don't|do not|never)\b.{0,35}\b(?:illicit|recreational|street) drugs?\b/i,
     "c5.painful-tooth-not-extracted": /\bpainful tooth\b.{0,30}\bstill there\b|\bupper tooth\b.{0,40}\b(?:pulled|extracted)\b/i,
@@ -217,7 +285,9 @@ export function expressesRequiredFact(response: string, fact: PatientDisclosureF
     "c1.prior-root-canal-unknown": /\b(?:don't|do not|can't|cannot|not sure|unsure|do not recall|don't recall|can't remember|cannot remember)\b.{0,65}\broot canal\b|\broot canal\b.{0,65}\b(?:don't know|do not know|not sure|unsure|don't recall|do not recall|can't remember|cannot remember)\b/i,
     "c1.prior-extraction-unknown": /\b(?:don't|do not|can't|cannot|not sure|unsure|do not recall|don't recall|can't remember|cannot remember)\b.{0,65}\b(?:extract(?:ion|ed)|pulled)\b|\b(?:extract(?:ion|ed)|pulled)\b.{0,65}\b(?:don't know|do not know|not sure|unsure|don't recall|do not recall|can't remember|cannot remember)\b/i,
   };
-  return rules[fact.id]?.test(response) ?? true;
+  // Background fields have a separate subject-aware validator. Never silently
+  // accept an unimplemented rule for a required clinical fact.
+  return rules[fact.id]?.test(response) ?? fact.id.includes(".background-");
 }
 
 function findStableFactContradiction(
@@ -241,7 +311,7 @@ function findStableFactContradiction(
   ].join(" ");
   const knownPositiveFever = /\b(?:has|have|felt|feels|feeling)\b.{0,25}\bfever(?:ish)?\b/i.test(factText) &&
     !/\b(?:no|not|haven't|have not|hasn't|has not|never)\b.{0,30}\bfever(?:ish)?\b/i.test(factText);
-  const deniesFever = /\b(?:no|not|haven't|have not|never)\b.{0,25}\bfever(?:ish)?\b/i.test(response);
+  const deniesFever = /\b(?:no|not|haven't|have not|never)\b[^.!?;]{0,25}\bfever(?:ish)?\b/i.test(response);
   if (knownPositiveFever && deniesFever) return "contradiction of disclosed fever";
 
   const hasCanonicalSevenDayDuration = facts.some((fact) =>
@@ -301,7 +371,7 @@ function findCase5Contradiction(response: string): string | undefined {
     return resolution && !/\b(?:not|never|doesn't|does not|won't|will not)\b/i.test(resolution[0]);
   });
   if (deniedColdPain || immediateResolution) return "contradiction of Case 5 lingering cold pain";
-  if (/\b(?:face|gum)\b.{0,20}\b(?:is|feels|looks)?\s*(?:swollen|swelling)\b|\b(?:i have|i've got|there is)\b.{0,25}\b(?:abscess|pus|drainage|fever)\b/i.test(response)) return "contradiction of Case 5 infection negatives";
+  if (/\b(?:face|gum)\b.{0,20}\b(?:is|feels|looks)?\s*(?:swollen|swelling)\b|\b(?:i have|i've got|there is)\b(?!\s+(?:no|not|never)\b)[^.!?;]{0,25}\b(?:abscess|pus|drainage|fever)\b/i.test(response)) return "contradiction of Case 5 infection negatives";
   if (/\b(?:i(?:'m| am)|yes,? i(?:'m| am))\s+(?!not\b)allergic\b.{0,25}\bpenicillin\b/i.test(response)) return "contradiction of Case 5 no penicillin allergy";
   if (affirmsOpioidHistory(response)) return "contradiction of Case 5 no-opioid history";
   if (/\b(?:smoke|smoking)\b.{0,30}\b(?:one|1)\s+pack\b|\b(?:don't|do not|never)\b.{0,20}\bsmok/i.test(response)) return "contradiction of Case 5 half-pack smoking history";
@@ -345,7 +415,7 @@ function findCase3Contradiction(response: string): string | undefined {
   if (/\bcold\b.{0,30}\b(?:hurt|hurts|painful|worse|sensitive|lingers?)\b/i.test(response) && !/\b(?:no|not|doesn't|does not)\b/i.test(response)) return "contradiction of Case 3 no cold pain";
   if (/\b(?:no|not|doesn't|does not)\b.{0,30}\b(?:bite|biting|chew|chewing|tap|tapping|percussion)\b.{0,30}\b(?:hurt|pain|tender)\b/i.test(response)) return "contradiction of Case 3 biting or percussion pain";
   if (/\b(?:i(?:'ve| have| am|'m)|feeling)\b.{0,20}\bfever(?:ish)?\b/i.test(response) && !/\b(?:no|not|haven't|have not|don't|do not)\b.{0,30}\bfever(?:ish)?\b/i.test(response)) return "contradiction of Case 3 no-fever history";
-  if (/\b(?:i have|i'm having|i am having)\b\s+(?!no\b|not\b).{0,25}\b(?:trouble|difficulty)\b.{0,15}\b(?:breathing|swallowing)\b|\bmy voice\b.{0,20}\b(?:muffled|changed)\b|\b(?:cannot|can't|unable to)\b.{0,20}\bopen\b.{0,15}\bmouth\b/i.test(response)) return "contradiction of Case 3 airway or mouth-opening negatives";
+  if (/\b(?:i have|i'm having|i am having)\b\s+(?!no\b|not\b)[^.!?;]{0,25}\b(?:trouble|difficulty)\b[^.!?;]{0,15}\b(?:breathing|swallowing)\b|\bmy voice\b(?![^.!?;]{0,12}\b(?:not|hasn't)\b)[^.!?;]{0,20}\b(?:muffled|changed)\b|\b(?:cannot|can't|unable to)\b.{0,20}\bopen\b.{0,15}\bmouth\b/i.test(response)) return "contradiction of Case 3 airway or mouth-opening negatives";
   if (/\b(?:i have|my)\b.{0,20}\b(?:chest pain|stiff neck|neck stiffness|neck is stiff)\b/i.test(response)) return "contradiction of Case 3 chest or neck negatives";
   if (/\b(?:i have|diagnosed with)\b.{0,25}\b(?:diabetes|hypertension|kidney disease|liver disease|heart disease|bleeding disorder|gerd)\b/i.test(response)) return "invented Case 3 medical history";
   if (/\b(?:daily|every day|once a day|twice a day)\b.{0,30}\bpepcid\b|\bpepcid\b.{0,30}\b(?:daily|every day|once a day|twice a day|\d+\s*mg)\b/i.test(response)) return "invented Case 3 Pepcid details";

@@ -1,0 +1,98 @@
+# Staging only. Keep automatic sync and automatic deploys disabled.
+databases:
+  - name: odontiq-staging-db
+    region: virginia
+    plan: free
+    databaseName: odontiq_staging
+    postgresMajorVersion: "17"
+    ipAllowList: []
+
+services:
+  - type: web
+    name: odontiq-staging
+    repo: https://github.com/agsiqueira/odontiq
+    branch: codex/odontiq-staging
+    runtime: node
+    region: virginia
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    startCommand: node scripts/checkStaging.mjs && npx prisma migrate deploy && npm start -- --hostname 0.0.0.0
+    healthCheckPath: /api/readiness
+    envVars:
+      - key: NODE_VERSION
+        value: "24.x"
+      - key: NODE_ENV
+        value: production
+      - key: ODONTIQ_ENV
+        value: staging
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: odontiq-staging-db
+          property: connectionString
+      - key: DIRECT_URL
+        fromDatabase:
+          name: odontiq-staging-db
+          property: connectionString
+      - key: NEXT_PUBLIC_CLERK_SIGN_IN_URL
+        value: /login
+      - key: NEXT_PUBLIC_CLERK_SIGN_UP_URL
+        value: /signup
+      - key: NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL
+        value: /home
+      - key: NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL
+        value: /home
+      - key: AI_PROVIDER
+        value: navigator
+      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+      - key: CLERK_SECRET_KEY
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: CLERK_SECRET_KEY
+      - key: NAVIGATOR_BASE
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_BASE
+      - key: NAVIGATOR_API_KEY
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_API_KEY
+      - key: NAVIGATOR_MODEL
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_MODEL
+      - key: NAVIGATOR_TTS_MODEL
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_TTS_MODEL
+      - key: NAVIGATOR_TTS_VOICE
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_TTS_VOICE
+      - key: NAVIGATOR_MENTOR_TTS_VOICE
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_MENTOR_TTS_VOICE
+      - key: NAVIGATOR_TTS_SPEED
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_TTS_SPEED
+      - key: NAVIGATOR_TTS_TIMEOUT_MS
+        fromService:
+          name: odontiq
+          type: web
+          envVarKey: NAVIGATOR_TTS_TIMEOUT_MS

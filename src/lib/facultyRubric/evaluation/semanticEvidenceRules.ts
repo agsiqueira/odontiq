@@ -1,3 +1,9 @@
+import { eligibleClinicalCitations } from "./clinicalStatements";
+import { turnsOf } from "./historyTurns";
+import { statementEvidence } from "./statementEvidence";
+import { historyEvidence } from "./historyEvidence";
+import { supportsSpecificCriterion } from "./criterionEvidence";
+import { directDiagnosis, statesAction } from "./learnerActions";
 import type { AiFacultyCriterionEvaluation } from "./semanticSchema";
 import type { FacultyEvaluationMessage } from "./types";
 import type { FacultyRubricCriterion } from "../types";
@@ -92,6 +98,20 @@ export const semanticEvidenceRules: SemanticEvidenceRule[] = [
   },
 ];
 
+// A broad model citation cannot bypass a missing component of a history
+// finding. Check IDs against the original order, including intervening turns.
+function matchesHistory(
+  id: string | undefined,
+  messages: FacultyEvaluationMessage[],
+  result: { learnerEvidenceMessageIds: string[]; contextualPatientMessageIds?: string[] },
+) {
+  const match = id && historyEvidence(id, messages);
+  if (!match) return undefined;
+  return match.evidence.length > 0 && match.evidence.every(m =>
+    m.role === "student" ? result.learnerEvidenceMessageIds.includes(m.id)
+      : result.contextualPatientMessageIds?.includes(m.id));
+}
+
 export function validateTargetedSemanticEvidence({
   criterionName,
   criterionId,
@@ -104,13 +124,11 @@ export function validateTargetedSemanticEvidence({
     Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
-  if (criterionId === "C2-IG-002") {
-    return {
-      applicable: true,
-      valid: validatesEstablishedPenicillinAllergyStatus(result, messages),
-    } as const;
-  }
-
+  // Standalone question checks can be called before a patient has replied.
+  // The full evaluation also validates the exchange in validateExplicitLearnerEvidence.
+  const history = criterionId?.startsWith("C5-") || messages.some(m => m.role === "patient")
+    ? matchesHistory(criterionId, messages, result) : undefined;
+  if (history !== undefined) return { applicable: true, valid: history } as const;
   const ruleById = criterionId
     ? semanticEvidenceRules.find((item) => item.criterionIds?.includes(criterionId))
     : undefined;
@@ -130,47 +148,6 @@ export function validateTargetedSemanticEvidence({
   return { applicable: true, valid } as const;
 }
 
-const penicillinClassPattern =
-  /\b(?:penicillin(?:-class)?|amoxicillin|ampicillin|augmentin|amoxicillin[- ]clavulanate)\b/i;
-const explicitPenicillinStatusPattern =
-  /\b(?:penicillin(?:-class)?|amoxicillin|ampicillin|augmentin|amoxicillin[- ]clavulanate)\b.{0,55}\b(?:allerg|reaction|tolerat)|\b(?:allerg|reaction|tolerat)\w*\b.{0,55}\b(?:penicillin(?:-class)?|amoxicillin|ampicillin|augmentin|amoxicillin[- ]clavulanate)\b/i;
-const generalMedicationAllergyPattern =
-  /\b(?:medication|medicine|drug|prescription)\s+(?:or\s+drug\s+)?allerg(?:y|ies|ic)\b|\ballerg(?:y|ies|ic)\b.{0,25}\b(?:medication|medicine|drug|prescription)\b/i;
-
-function validatesEstablishedPenicillinAllergyStatus(
-  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds"> &
-    Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>,
-  messages: FacultyEvaluationMessage[],
-) {
-  const learnerIds = new Set(result.learnerEvidenceMessageIds);
-  const patientIds = new Set(result.contextualPatientMessageIds ?? []);
-
-  return messages.some((message, learnerIndex) => {
-    const isPenicillinClassInquiry = penicillinClassPattern.test(message.content);
-    const isGeneralMedicationAllergyInquiry =
-      generalMedicationAllergyPattern.test(message.content);
-    if (
-      message.role !== "student" ||
-      !learnerIds.has(message.id) ||
-      !(isPenicillinClassInquiry || isGeneralMedicationAllergyInquiry)
-    ) {
-      return false;
-    }
-
-    const response = messages
-      .slice(learnerIndex + 1)
-      .find((candidate) => candidate.role === "student" || candidate.role === "patient");
-
-    return Boolean(
-      response?.role === "patient" &&
-        patientIds.has(response.id) &&
-        response.content.trim().length > 0 &&
-        (isPenicillinClassInquiry ||
-          explicitPenicillinStatusPattern.test(response.content)),
-    );
-  });
-}
-
 const rejectedGenericLearnerPatterns = [
   /^\s*(?:what brings you in|what seems to be the problem|tell me what happened|how can i help(?: you)?(?: today)?|anything else)\s*[?.!]*\s*$/i,
 ];
@@ -179,8 +156,8 @@ const questionPattern = /(?:\?|^\s*(?:what|when|where|why|how|which|who|do|does|
 const examinationStatementPattern = /\b(?:i (?:see|observe|notice|find|examined|palpated)|on (?:exam|examination)|the exam (?:shows|reveals)|there is|there are)\b/i;
 const speculativeConclusionQuestionPattern = /\b(?:could|would|might|may|is) this (?:be|mean)\b/i;
 const recommendationPattern = /\b(?:i (?:recommend|would|will|can|plan to)|we (?:should|need to|will|can)|you (?:should|need to)|let(?:'s| us)|plan is|start|begin|give|administer|order|obtain|refer|consult|perform|proceed|offer)\b/i;
-const negatedRecommendationPattern = /\b(?:do not|don't|would not|wouldn't|not recommend|no need (?:for|to)|is not needed|isn't needed|avoid)\b/i;
-const conclusionPattern = /\b(?:i (?:think|believe|suspect|diagnose|conclude)|this (?:is|looks|sounds)|you (?:have|may have)|the (?:diagnosis|airway|case|condition)|it (?:is|looks|sounds))\b/i;
+const negatedRecommendationPattern = /\b(?:do not|don't|would not|wouldn't|will not|won't|must not|should not|shouldn't|cannot|can't|not recommend|no need (?:for|to)|recommend (?:against|no)|no (?:iv|intravenous|hospital|antibiotics?)|is not needed|isn't needed|avoid(?:ing)?|decline|refuse|postpone|defer)\b/i;
+const conclusionPattern = /\b(?:(?:i am|i'm) concerned about|i (?:think|believe|suspect|diagnose|conclude)|this (?:is|looks|sounds)|you (?:have|may have)|the (?:diagnosis|airway|case|condition)|it (?:is|looks|sounds))\b/i;
 
 export function validateExplicitLearnerEvidence({
   criterion,
@@ -188,11 +165,28 @@ export function validateExplicitLearnerEvidence({
   messages,
 }: {
   criterion: FacultyRubricCriterion;
-  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds">;
+  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds"> &
+    Partial<Pick<AiFacultyCriterionEvaluation, "contextualPatientMessageIds">>;
   messages: FacultyEvaluationMessage[];
 }) {
+  if (criterion.id === "C1-CI-003") {
+    const recognition = directDiagnosis(criterion, messages);
+    if (recognition && result.learnerEvidenceMessageIds.includes(recognition.id)) return { valid: true } as const;
+    if (messages.some(m => m.role === "student" &&
+        /\b(?:retract|take (?:it|that) back|ruled (?:it|that) out|i was (?:wrong|mistaken))\b/i.test(m.content))) {
+      return { valid: false, reason: "learner-behavior-not-explicit" } as const;
+    }
+  }
+  const statement = statementEvidence(criterion.id, messages);
+  if (statement) return statement.evidence.length && statement.evidence.every(m => result.learnerEvidenceMessageIds.includes(m.id))
+    ? ({ valid: true } as const)
+    : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
+  const history = matchesHistory(criterion.id, messages, result);
+  if (history !== undefined) return history
+    ? ({ valid: true } as const)
+    : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
   const messagesById = new Map(messages.map((message) => [message.id, message]));
-  const learnerMessages = result.learnerEvidenceMessageIds
+  const learnerMessages = eligibleClinicalCitations(criterion.id, messages, result.learnerEvidenceMessageIds) ?? result.learnerEvidenceMessageIds
     .map((messageId) => messagesById.get(messageId))
     .filter(
       (message): message is FacultyEvaluationMessage => message?.role === "student",
@@ -212,7 +206,24 @@ export function validateExplicitLearnerEvidence({
     return { valid: false, reason: "generic-learner-evidence" } as const;
   }
 
-  const relevantMessages = specificLearnerMessages.filter((message) =>
+  const supported = supportsSpecificCriterion(
+    criterion.name, messages, specificLearnerMessages, result.contextualPatientMessageIds ?? [],
+  );
+  if (supported !== undefined) {
+    return supported
+      ? ({ valid: true } as const)
+      : ({ valid: false, reason: "missing-criterion-specific-evidence" } as const);
+  }
+
+  if (specificLearnerMessages.some(message => statesAction(criterion, message.content))) {
+    return { valid: true } as const;
+  }
+
+  // Scope the type of speech to the sentence containing the evidence. A
+  // following request for consent must not invalidate an earlier diagnosis.
+  const relevantMessages = specificLearnerMessages.flatMap(message =>
+    message.content.split(/(?<=[.!?;])\s+/).map(content => ({ ...message, content })),
+  ).filter((message) =>
     directlyReferencesCriterion(message.content, criterion),
   );
   if (relevantMessages.length === 0) {
@@ -220,7 +231,21 @@ export function validateExplicitLearnerEvidence({
   }
 
   const structurallyValid = relevantMessages.some((message) => {
-    const content = message.content;
+    const content = message.content.replace(/[’‘]/g, "'");
+    const speculative = /\b(?:might|maybe|could|possibly|would you|should we)\b/i.test(content);
+    if (criterion.evaluationMode === "clinical-statement" &&
+      /\b(?:ruled out|not consistent with|not|do not think|don't think|unlikely|no evidence of)\b/i.test(content) &&
+      !/\b(?:no|not|absent|absence|without)\b/i.test(criterion.title)) return false;
+    if (["clinical-statement", "recommendation", "procedural-choice"].includes(criterion.evaluationMode) &&
+      (speculative || questionPattern.test(content) ||
+       (/\b(?:consider|considering|discuss whether)\b/i.test(content) && !/consider|possible/.test(criterion.name)))) return false;
+    if (criterion.evaluationMode === "recommendation" || criterion.evaluationMode === "procedural-choice") {
+      // A future contingency can be a valid safety net but is not a
+      // recommendation to perform the intervention at this encounter.
+      const contingent = /\b(?:if|unless|depending on|in case of)\b/i.test(content);
+      if (contingent && !/safety-net|possible|considered/.test(criterion.name)) return false;
+      if (/\b(?:decide (?:if|whether)|determine (?:if|whether)|talk about|discuss (?:whether|the possibility of)|ask about)\b/i.test(content)) return false;
+    }
     switch (criterion.evaluationMode) {
       case "conversation-question":
       case "shared-decision-making":
@@ -253,7 +278,7 @@ export function validateExplicitLearnerEvidence({
       case "patient-education":
         return !questionPattern.test(content);
       case "procedural-choice":
-        return recommendationPattern.test(content);
+        return recommendationPattern.test(content) && !negatedRecommendationPattern.test(content);
       default:
         return true;
     }
@@ -284,6 +309,7 @@ function directlyReferencesCriterion(
 }
 
 const conceptStopWords = new Set([
+  "with", "from", "this", "that", "than", "both", "also", "including",
   "asked",
   "about",
   "elicited",
@@ -339,4 +365,85 @@ export function validateSemanticEvidenceRuleRegistry(
     }
   }
   return { valid: errors.length === 0, errors };
+}
+
+// An uncertainty flag needs an identifiable, relevant learner action. Partial
+// evidence can still merit review, e.g. one of two requested laboratory tests.
+// These topic checks never award a point or infer a finding from a patient.
+export function assessUncertainEvidence(
+  criterion: FacultyRubricCriterion,
+  result: Pick<AiFacultyCriterionEvaluation, "learnerEvidenceMessageIds">,
+  messages: FacultyEvaluationMessage[],
+) {
+  if (criterion.expectedValue === false || criterion.expectation !== "required") return "review";
+  const students = messages.filter(m => m.role === "student");
+  if (directDiagnosis(criterion, students)) return "direct-diagnosis";
+  if (criterion.name === "asked-about-fever" && criterion.evaluationMode === "conversation-question" &&
+      students.some(m => statesAction(criterion, m.content))) {
+    // The question itself establishes this behavior. Let the existing action
+    // rule cite the question, even if the model pointed at the wrong turn.
+    return "direct-inquiry";
+  }
+  const cited = students.filter(m => result.learnerEvidenceMessageIds.includes(m.id));
+  if (!cited.length) return "unsupported";
+  const mentions = (pattern: RegExp) => cited.some(m => pattern.test(m.content));
+  let related = true;
+  switch (criterion.name) {
+    case "asked-about-fever":
+      // Return precautions followed by "Any questions?" are not a
+      // symptom inquiry. Test only the clause containing the symptom.
+      related = cited.some(m => m.content.split(/(?<=[.!?;])\s+/).some(content =>
+        !/\b(?:if|should you develop|return|come back|seek|watch for)\b/i.test(content) &&
+        (hasTargetedSystemicInquiry(result, [{ ...m, content }]) ||
+          /\b(?:chills?|shivering|rigors?)\b/i.test(content))));
+      break;
+    case "recognized-fever-tachycardia":
+      related = mentions(/\b(?:fever|febrile|temp(?:erature)?|pulse|heart rate|tachycard\w*|vital signs?|bpm)\b/i);
+      break;
+    case "recognized-wbc-neutrophilia":
+      related = mentions(/\b(?:wbc|white (?:blood )?(?:cells?|count)|leukocyt\w*|neutrophil\w*|14[.,]8|14,?800)\b/i);
+      break;
+    case "recommended-cbc-bmp":
+      related = mentions(/\b(?:cbc|bmp|(?:complete |full )?blood count|metabolic (?:panel|profile)|electrolytes?|chem[- ]?7)\b/i);
+      break;
+    case "recommended-ct-with-iv-contrast":
+      related = mentions(/\b(?:ct|cat scan|computed tomography|contrast)\b/i) ||
+        mentions(/\b(?:get|order|recommend|obtain|arrange|need|do)\b[^.!?]{0,45}\b(?:scan|imaging)\b/i);
+      break;
+    case "recognized-normal-lactate-bmp":
+      related = mentions(/\b(?:lactate|lactic acid|bmp|metabolic panel)\b/i) &&
+        mentions(/\b(?:normal|within|unremarkable|reassuring|elevated|high|low|abnormal|results?|levels? (?:are|is|of)|\d+(?:\.\d+)?)\b/i);
+      break;
+    case "recommended-source-control-after-stabilization":
+      // Looking for a source is distinct from arranging treatment of it.
+      related = mentions(/\b(?:source control|drain\w*|extract\w*|root canal|endodont\w*|definitive (?:care|treatment)|dental (?:care|treatment)|(?:treat|remove|address|control|eliminate|manage) (?:the |your )?(?:source|cause|tooth|infected tooth))\b/i);
+      break;
+    case "recognized-ct-abscess-cellulitis": {
+      // A diagnosis and a separate comment on deep spaces do not show
+      // that the learner interpreted either finding on the scan.
+      const image = /\b(?:ct|scan|imaging|tomography|radiolog\w*)\b/i;
+      const finding = /\b(?:abscess\w*|cellulitis|fluid collection|phlegmon|purulent collection)\b/i;
+      const lines = cited.flatMap(m => m.content.split(/(?<=[.!?;])\s+/));
+      related = lines.some((s, i) => finding.test(s) &&
+        (image.test(s) || (i > 0 && image.test(lines[i - 1]) &&
+          /^(?:it|this|the report|the images?) (?:also )?(?:shows?|suggests?|reveals?|indicates?)\b/i.test(s))));
+      break;
+    }
+    case "asked-about-lingering-cold-pain": {
+      // A brief duration follow-up may depend on the previous exchange.
+      // A request for consent to a procedure supplies neither kind of evidence.
+      const cold = /\b(?:cold|iced?|icy|chilled|cool drinks?|thermal)\b/;
+      const duration = /\b(?:linger\w*|persist\w*|lasts?|how long|go away|stop\w*|continue\w*|right away|immediately|still hurt\w*)\b/;
+      const turns = turnsOf(messages);
+      related = turns.some((t, i) => result.learnerEvidenceMessageIds.includes(t.question.id) &&
+        t.questions.some(q => cold.test(q) ||
+          (duration.test(q) && i > 0 && (turns[i - 1].questions.some(prev => cold.test(prev)) ||
+            cold.test(turns[i - 1].answer)))));
+      break;
+    }
+    case "recognized-cold-negative":
+      related = mentions(/\b(?:cold|ice|thermal|temperature|vitality|sensibility)\b/i);
+      break;
+  }
+  return related ? "review" : "unsupported";
 }

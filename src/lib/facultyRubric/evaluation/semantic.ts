@@ -7,11 +7,15 @@ import {
 } from "@/lib/ai";
 import { facultyRubrics } from "../caseRubrics";
 import type { FacultyRubricCriterion } from "../types";
+import { recoverLearnerActions } from "./learnerActions";
 import { evaluateDeterministicFacultyCriteria } from "./deterministic";
 import { mergeFacultyCriterionEvaluations } from "./merge";
 import {
   buildFacultyConversationExchanges,
   buildFacultySemanticEvaluationUserPrompt,
+  buildFacultyRetryPrompt,
+  needsCompactTranscript,
+  COMPACT_GRADING_PROMPT,
   FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT,
 } from "./semanticPrompt";
 import {
@@ -28,6 +32,7 @@ import type {
 import { normalizeFacultyEvaluationInput } from "./evidence";
 import { validateFacultyCriterionEvaluation } from "./validation";
 import {
+  assessUncertainEvidence,
   validateExplicitLearnerEvidence,
   validateTargetedSemanticEvidence,
 } from "./semanticEvidenceRules";
@@ -112,98 +117,99 @@ export async function evaluateSemanticFacultyCriteria({
   const semanticEvaluations: FacultyCriterionEvaluation[] = [];
   const rejected: FacultyCriterionEvaluationValidationIssue[] = [];
 
+  // A report may split one repeatedly malformed batch. Each half gets a
+  // single request. Never replay earlier batches or split transport errors.
+  const compactFirst = needsCompactTranscript(normalizedInput);
+  let splitAvailable = true;
   for (const [batchIndex, batch] of chunkCriteria(candidateCriteria, batchSize).entries()) {
-    const { providerResponse, parseResult, successfulAttemptNumber } =
-      await evaluateFacultySemanticWithRetry({
-        evaluate: async (batchAttemptNumber) => {
-          let response;
-          try {
-            response = await textGenerator({
-              systemPrompt: batchAttemptNumber === 1
-                ? FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT
-                : `${FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT}\n\nCORRECTION: The prior response could not be parsed. Return one complete JSON object with a results array. Do not use markdown fences, commentary, or trailing text.`,
-              temperature: 0.1,
-              maxTokens: semanticMaxTokens,
-              messages: [
-                {
-                  role: "user",
-                  content: buildFacultySemanticEvaluationUserPrompt({
-                    caseId: rubric.caseId,
-                    criteria: batch,
-                    input: normalizedInput,
-                  }),
-                },
-              ],
-            });
-          } catch (error) {
-            throw new Error(
-              buildSemanticProviderFailureToken(batchIndex + 1, error),
-            );
-          }
-          const parsed = parseAndValidateAiFacultyEvaluationResponse({
-            text: response.text,
-            requestedCriterionIds: batch.map((criterion) => criterion.id),
-            messages: normalizedInput.messages,
-          });
-          if (!parsed.success) {
-            if (process.env.NODE_ENV !== "production") {
-              console.error("Faculty semantic response parsing failed.", {
-                caseId: rubric.caseId,
-                attemptNumber: batchAttemptNumber,
-                batchNumber: batchIndex + 1,
-                requestedCriterionIds: batch.map((criterion) => criterion.id),
-                provider: response.diagnostics?.provider ?? "injected",
-                providerStatus: response.diagnostics?.status,
-                providerContentType: response.diagnostics?.contentType,
-                responseLength: response.text.length,
-                parseIssues: parsed.issues.map((issue) => issue.code),
-              });
-            }
-            throw new Error(
-              `semantic_batch_${batchIndex + 1}_invalid_top_level_response`,
-            );
-          }
-          return {
-            providerResponse: response,
-            parseResult: parsed,
-            successfulAttemptNumber: batchAttemptNumber,
-          };
-        },
-        onFirstFailure: (error) => {
-          if (process.env.NODE_ENV !== "production") {
-            console.error("Faculty semantic batch attempt failed.", {
-              caseId: rubric.caseId,
-              attemptNumber: 1,
-              batchNumber: batchIndex + 1,
-              requestedCriterionIds: batch.map((criterion) => criterion.id),
-              error: error instanceof Error ? error.message : "unknown_error",
-              stack: error instanceof Error ? error.stack : undefined,
-            });
-          }
-        },
+    let malformed = 0;
+    let correction = "";
+    const request = async (criteria: FacultyRubricCriterion[], attempt: 1 | 2 | "left" | "right") => {
+      // Transport errors reuse the initial contract. Corrections and split
+      // requests always use the compact, role-specific reference table.
+      const compact = compactFirst || malformed > 0
+        ? buildFacultyRetryPrompt(normalizedInput, criteria) : undefined;
+      const system = compact ? COMPACT_GRADING_PROMPT : FACULTY_SEMANTIC_EVALUATION_SYSTEM_PROMPT;
+      let response;
+      try {
+        response = await textGenerator({
+          systemPrompt: malformed === 0 ? system : system +
+            '\n\nCORRECTION: The prior response could not be parsed or validated. Return one complete JSON object with a results array. Use only current criterion IDs. Omit absent items. No Markdown, commentary or trailing text.' + correction,
+          temperature: 0,
+          maxTokens: semanticMaxTokens,
+          messages: [{
+            role: "user",
+            content: compact?.content ?? buildFacultySemanticEvaluationUserPrompt({
+              caseId: rubric.caseId, criteria, input: normalizedInput,
+            }),
+          }],
+        });
+      } catch (error) {
+        throw new Error(buildSemanticProviderFailureToken(batchIndex + 1, error));
+      }
+      const parsed = parseAndValidateAiFacultyEvaluationResponse({
+        text: response.text,
+        requestedCriterionIds: compact?.ids ?? criteria.map(c => c.id),
+        messages: compact?.transcript ?? normalizedInput.messages,
+        compact: Boolean(compact),
       });
+      const brokenItem = parsed.issues.some(issue =>
+        issue.code === "invalid-ai-result-shape" || issue.code === "duplicate-ai-criterion-id");
+      if (!parsed.success || brokenItem || (compact && parsed.issues.length)) {
+        malformed++;
+        const field = parsed.success ? parsed.invalidField : undefined;
+        const codes = [...new Set(parsed.issues.map(issue => issue.code))];
+        correction = field
+          ? " The invalid or missing field was " + field + ". Only supply criterionId, status, numeric confidence, citations (one array of transcript IDs), and rationale for supported findings."
+          : brokenItem ? " Output each requested criterion at most once."
+          : codes.includes("invalid-ai-message-id") && compact
+            ? " Use only S IDs for students and P IDs for patients. Allowed citations: " +
+              compact.transcript.map(m => m.id).join(", ") +
+              ". Never cite an exam or event ID. If no student message supports the finding, omit it."
+          : codes.includes("invented-ai-evidence-excerpt") ? " Provide citations only. Do not generate quotations."
+          : codes.includes("unknown-ai-criterion-id") ? " Only return criterion IDs in requestedCriteria."
+          : "";
+        // Never log prompts, learner/patient text, provider bodies, or IDs
+        // returned by the model. Keep only bounded diagnostic fields.
+        console.warn("Faculty grading response rejected", JSON.stringify({
+          caseId: rubric.caseId, batch: batchIndex + 1, attempt,
+          count: criteria.length, length: response.text.length, field, codes,
+          reason: !parsed.success ? parsed.formatError : brokenItem ? "invalid-item" : "invalid-evidence",
+        }));
+        throw new Error('semantic_batch_' + (batchIndex + 1) + '_invalid_top_level_response');
+      }
+      if (process.env.NODE_ENV !== "production") {
+        console.info("Faculty semantic response diagnostics.", {
+          caseId: rubric.caseId, batchNumber: batchIndex + 1, attemptNumber: attempt,
+          provider: response.diagnostics?.provider ?? "injected",
+          responseLength: response.text.length, semanticItemsAccepted: parsed.results.length,
+          rejected: parsed.issues.map(issue => issue.code),
+        });
+      }
+      if (!compact) return parsed;
+      const results = parsed.results.map(compact.restore);
+      if (malformed > 0) console.info("Faculty grading retry validated", JSON.stringify({
+        caseId: rubric.caseId, batch: batchIndex + 1, attempt, count: criteria.length,
+      }));
+      return { ...parsed, results };
+    };
 
-    if (process.env.NODE_ENV !== "production") {
-      console.info("Faculty semantic response diagnostics.", {
-        caseId: rubric.caseId,
-        attemptNumber: successfulAttemptNumber,
-        batchNumber: batchIndex + 1,
-        provider: providerResponse.diagnostics?.provider ?? "injected",
-        providerStatus: providerResponse.diagnostics?.status,
-        providerContentType: providerResponse.diagnostics?.contentType,
-        parsingSucceeded: parseResult.success,
-        semanticItemsReturned: parseResult.success
-          ? parseResult.results.length + parseResult.issues.length
-          : 0,
-        semanticItemsAccepted: parseResult.success
-          ? parseResult.results.length
-          : 0,
-        semanticItemsRejected: parseResult.issues.length,
-        rejected: parseResult.issues.map((issue) => ({
-          reason: issue.code,
-          criterionId: issue.criterionId,
-        })),
+    let parseResult;
+    try {
+      parseResult = await evaluateFacultySemanticWithRetry({
+        evaluate: attempt => request(batch, attempt),
       });
+    } catch (error) {
+      if (malformed !== 2 || !splitAvailable || batch.length < 2) throw error;
+      splitAvailable = false;
+      const middle = Math.ceil(batch.length / 2);
+      const left = await request(batch.slice(0, middle), "left");
+      const right = await request(batch.slice(middle), "right");
+      // Only merge after BOTH subsets have independently passed validation.
+      parseResult = { results: [...left.results, ...right.results], issues: [] };
+      console.info("Faculty grading batch recovered", JSON.stringify({
+        caseId: rubric.caseId, batch: batchIndex + 1, count: batch.length,
+      }));
     }
 
     rejected.push(...parseResult.issues);
@@ -221,6 +227,19 @@ export async function evaluateSemanticFacultyCriteria({
           criterionId: aiResult.criterionId,
         });
         continue;
+      }
+
+      if (compactFirst && aiResult.status === "uncertain") {
+        const assessment = assessUncertainEvidence(criterion, aiResult, normalizedInput.messages);
+        if (assessment === "unsupported") {
+          rejected.push({
+            code: "unsupported-targeted-evidence",
+            message: "No related student contribution supported this uncertainty flag.",
+            caseId: rubric.caseId,
+            criterionId: criterion.id,
+          });
+        }
+        if (assessment !== "review") continue;
       }
 
       const targetedEvidence = validateTargetedSemanticEvidence({
@@ -261,6 +280,13 @@ export async function evaluateSemanticFacultyCriteria({
         messages: normalizedInput.messages,
         evaluatedAt,
       });
+      // An explicit negative still blocks recovery of a positive action.
+      // Do not present unrelated model references as proof of an omission.
+      if (compactFirst && aiResult.status === "not-met" && criterion.expectedValue !== false &&
+          (!explicitLearnerEvidence.valid || (targetedEvidence.applicable && !targetedEvidence.valid))) {
+        evaluation.evidence = [];
+        evaluation.rationale = "The cited messages did not establish this criterion.";
+      }
       const validation = validateFacultyCriterionEvaluation(evaluation);
 
       if (!validation.valid) {
@@ -283,7 +309,10 @@ export async function evaluateSemanticFacultyCriteria({
 
   return {
     semanticEvaluations,
-    mergedEvaluations: mergeResult.evaluations,
+    mergedEvaluations: recoverLearnerActions(
+      rubric.caseId, candidateCriteria, normalizedInput.messages,
+      mergeResult.evaluations, evaluatedAt,
+    ),
     rejected: [...rejected, ...mergeResult.rejected],
     requestedCriterionIds: candidateCriteria.map((criterion) => criterion.id),
   };

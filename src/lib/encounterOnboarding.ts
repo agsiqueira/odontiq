@@ -11,7 +11,9 @@ export const encounterOnboardingContent = {
     {
       title: "Review examinations",
       description:
-        "Select Exam to open the Examination section and review available vital signs, images, and clinical findings.",
+        "Select Exam to review vital signs, images, and clinical findings in the Examination panel.",
+      desktopDescription:
+        "Review vital signs and findings under Examination on the right. Open Images and select an image to preview it. Then select Enlarge for a closer look.",
     },
     {
       title: "Let the conversation develop",

@@ -1,3 +1,5 @@
+import { case3ConsentResponse } from "./case3ConsentResponse";
+import { isUnspecifiedFact } from "./patientClinicalRequests";
 import { patientRequestedText } from "./providerTurnScopes";
 import { isPatientPainLocationQuestion, isPatientPainSeverityQuestion, type PatientDisclosureState } from "./patientDisclosure";
 
@@ -6,16 +8,25 @@ export function requiredFactsForTurn(
   studentMessage: string,
   canonicalFacts: PatientDisclosureState["allowedThisTurn"] = [],
 ): PatientDisclosureState["allowedThisTurn"] {
+  if (disclosureState.focusedRequest) {
+    return [...disclosureState.allowedThisTurn, ...(disclosureState.unansweredTopics ?? [])];
+  }
+  // Do not turn an avoidance plan into an inquiry about medications.
+  if (["medication_plan", "disposition_plan", "treatment_plan"].includes(disclosureState.providerMessageIntent)
+    && !disclosureState.allowedThisTurn.length && !disclosureState.unansweredTopics?.length
+    && !studentMessage.includes("?") && /\b(?:we|i) (?:will|should|plan to) (?:avoid|not (?:use|give|recommend))\b/i.test(studentMessage)) return [];
   studentMessage = patientRequestedText(studentMessage);
   // The shared contract checks background completeness. Clinical keyword checks
   // must not require tooth location or symptom duration for background questions.
   if (disclosureState.backgroundTurn && !disclosureState.backgroundTurn.clinicalRequested) return disclosureState.allowedThisTurn.filter(fact => fact.id.includes(".background-")
     || disclosureState.backgroundTurn!.requests.some(request => request.sourceId === fact.id && request.concept === "dentist"));
-  const visible = [...canonicalFacts, ...disclosureState.alreadyDisclosed, ...disclosureState.allowedThisTurn];
+  const visible = [...new Map([...canonicalFacts, ...disclosureState.alreadyDisclosed, ...disclosureState.allowedThisTurn, ...(disclosureState.unansweredTopics ?? [])].map(f => [f.id, f])).values()];
   const backgroundRequiredIds = new Set(disclosureState.allowedThisTurn
     .filter(fact => /\.background-(?:residence|transportation(?:-unknown)?)$/.test(fact.id)).map(fact => fact.id));
   const case1ProtectedIds = new Set([
+    "c1.fever", "c1.chills", "c1.dysphagia", "c1.liquids", "c1.dyspnea", "c1.voice", "c1.drooling", "c1.biting",
     "c1.location", "c1.duration", "c1.onset-uncertain", "c1.initial-severity", "c1.severity",
+    "c1.noisy-breathing", "c1.tongue", "c1.swelling-progression",
     "c1.airway-duration", "c1.swelling-location", "c1.upright-breathing", "c1.dyspnea-supine",
     "c1.home-temperature", "c1.chest-pain", "c1.diabetes", "c1.hypertension", "c1.metformin",
     "c1.lisinopril", "c1.nkda", "c1.ibuprofen", "c1.opioid", "c1.smoking", "c1.alcohol",
@@ -24,6 +35,7 @@ export function requiredFactsForTurn(
   const requiredCase1Ids = new Set(disclosureState.allowedThisTurn.filter((fact) => case1ProtectedIds.has(fact.id)).map((fact) => fact.id));
   const case2ProtectedIds = new Set([
     "c2.location", "c2.duration", "c2.systemic-timeline", "c2.severity", "c2.swelling",
+    "c2.fever", "c2.chills", "c2.weak", "c2.biting",
     "c2.breathing-negative", "c2.liquids-positive", "c2.voice-negative", "c2.drooling-negative",
     "c2.mouth-opening", "c2.healthy", "c2.med", "c2.ibuprofen", "c2.opioid", "c2.nkda",
     "c2.smoking", "c2.alcohol", "c2.illicit-drugs", "c2.access", "c2.prior-antibiotics-unknown",
@@ -61,19 +73,27 @@ export function requiredFactsForTurn(
   ]);
   const requiredCase5Ids = new Set(disclosureState.allowedThisTurn.filter((fact) => case5ProtectedIds.has(fact.id)).map((fact) => fact.id));
   const asksDuration = /\b(?:how long|duration|how many days|when.{0,20}(?:start|begin))\b/i.test(studentMessage);
-  const asksLocation = isPatientPainLocationQuestion(studentMessage);
+  // A provider may name the tooth while asking consent for drainage.
+  // A separate question about location still requires a location answer.
+  const namedInProposal = case3ConsentResponse("case-03", studentMessage)
+    && visible.some(f => f.id === "c3.location")
+    && !/\b(?:where|which tooth|what tooth|which side)\b/i.test(studentMessage);
+  const swellingOnly = disclosureState.allowedThisTurn.some(f => f.id === "c1.swelling-location")
+    && !/\b(?:pain|hurts?|tooth|teeth|molar|toothache)\b/i.test(studentMessage);
+  const asksLocation = !namedInProposal && !swellingOnly && isPatientPainLocationQuestion(studentMessage);
   const asksAllergies = /\b(?:allerg|penicillin|reaction)\b/i.test(studentMessage);
   const asksSmoking = /\b(?:smok|tobacco|cigarette)\b/i.test(studentMessage);
   const asksMedicalHistory = /\b(?:medical (?:history|conditions?)|health (?:history|conditions?|problems?)|ulcers?)\b/i.test(studentMessage);
-  const asksMedications = /\b(?:medication|medications|medicine|meds|what do you take|taking|pepcid)\b/i.test(studentMessage);
+  const asksMedications = /\b(?:medications?|medicine|meds|what do you take|taking|pepcid)\b/i.test(
+    studentMessage.replace(/\b(?:medication allergies|allerg\w* to (?:any )?medications?)\b/gi, ""));
   const asksIbuprofenTolerance = /\b(?:ibuprofen|advil|motrin|nsaid)\b/i.test(studentMessage);
   const asksSwelling = /\b(?:swell|swollen|swelling|puffy|edema)\b/i.test(studentMessage);
   const asksNumericSeverity = isPatientPainSeverityQuestion(studentMessage);
   const asksOpioidHistory = /\b(?:opioids?|opiates?|narcotics?|prescription (?:painkillers?|pain (?:medication|medicine|pills?))|opioid (?:use|misuse|abuse|dependence|addiction))\b/i.test(studentMessage);
   return visible.filter((fact) =>
-    backgroundRequiredIds.has(fact.id) ||
+    isUnspecifiedFact(fact) || backgroundRequiredIds.has(fact.id) ||
     requiredCase1Ids.has(fact.id) || requiredCase2Ids.has(fact.id) || requiredCase3Ids.has(fact.id) || requiredCase4Ids.has(fact.id) || requiredCase5Ids.has(fact.id) ||
-    (asksDuration && /\.duration$/.test(fact.id)) ||
+    (asksDuration && !disclosureState.focusedRequest && /\.duration$/.test(fact.id)) ||
     (asksLocation && /\.location$/.test(fact.id)) ||
     (asksAllergies && /\.(?:penicillin|hives|nkda)$/.test(fact.id)) ||
     (asksSmoking && /\.smoking$/.test(fact.id)) ||

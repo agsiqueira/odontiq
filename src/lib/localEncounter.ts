@@ -1,3 +1,5 @@
+import { ATTEMPT_LIMIT, selectRetainedAttemptIds } from "./persistence/repositories/completedAttemptPolicy";
+import { isCompletedAttemptPassing } from "./homeProgression";
 import type { ConversationMessage } from "@/lib/conversationEngine";
 import type { ChecklistCoverageEvidence } from "@/lib/checklistCoverage";
 import type { MentorGuidanceCategory } from "@/lib/mentorIntervention";
@@ -9,7 +11,7 @@ import type {
 
 export const COMPLETED_ENCOUNTERS_STORAGE_KEY = "odontiq:completedEncounters";
 export const ENCOUNTER_SNAPSHOTS_STORAGE_KEY = "odontiq:encounterSnapshots";
-export const MAX_COMPLETED_ATTEMPTS_PER_CASE = 10;
+export const MAX_COMPLETED_ATTEMPTS_PER_CASE = ATTEMPT_LIMIT;
 
 let activeStorageUserId: string | null = null;
 
@@ -187,11 +189,17 @@ export function writeCompletedEncounterAttempt(
     JSON.stringify(untrimmedStore),
   );
   if (attempts.length > MAX_COMPLETED_ATTEMPTS_PER_CASE) {
+    const keep = new Set(selectRetainedAttemptIds(
+      attempt.attemptId,
+      attempts.map(item => item.attemptId),
+      MAX_COMPLETED_ATTEMPTS_PER_CASE,
+      attempts.find(item => isCompletedAttemptPassing(item))?.attemptId,
+    ));
     window.localStorage.setItem(
       completedStorageKey(),
       JSON.stringify({
         ...untrimmedStore,
-        [attempt.caseId]: attempts.slice(0, MAX_COMPLETED_ATTEMPTS_PER_CASE),
+        [attempt.caseId]: attempts.filter(item => keep.has(item.attemptId)),
       }),
     );
   }
@@ -213,7 +221,21 @@ export function readEncounterSnapshots(): EncounterSnapshotIndex {
   try {
     const parsedSnapshots = JSON.parse(storedSnapshots) as unknown;
 
-    return isEncounterSnapshotIndex(parsedSnapshots) ? parsedSnapshots : {};
+    if (!isEncounterSnapshotIndex(parsedSnapshots)) return {};
+    // An older client could autosave again while navigating to the debrief.
+    // Ignore that draft only when the same finished attempt is safely stored.
+    for (const [caseId, snapshot] of Object.entries(parsedSnapshots)) {
+      const finish = snapshot.encounterEvents.find(event => event?.type === "finish_consultation_clicked");
+      if (!finish?.timestamp) continue;
+      const attempts = readCompletedEncounterStore()[caseId] ?? [];
+      if (attempts.some(attempt =>
+        attempt.serverEncounterId === snapshot.serverEncounterId &&
+        (attempt.metadata?.completedAt ?? attempt.savedAt) === finish.timestamp
+      )) {
+        delete parsedSnapshots[caseId];
+      }
+    }
+    return parsedSnapshots;
   } catch {
     return {};
   }

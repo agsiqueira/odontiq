@@ -16,11 +16,13 @@ export type AiFacultyCriterionEvaluation = {
 export type AiFacultyCriterionEvaluationParseResult =
   | {
       success: true;
+      invalidField?: InvalidField;
       results: AiFacultyCriterionEvaluation[];
       issues: FacultyCriterionEvaluationValidationIssue[];
     }
   | {
       success: false;
+      formatError: "empty" | "invalid-json" | "top-level-array" | "missing-results-array";
       issues: FacultyCriterionEvaluationValidationIssue[];
     };
 
@@ -32,17 +34,28 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   text,
   requestedCriterionIds,
   messages,
+  compact = false,
 }: {
   text: string;
+  compact?: boolean;
   requestedCriterionIds: string[];
   messages: FacultyEvaluationMessage[];
 }): AiFacultyCriterionEvaluationParseResult {
-  const parsed = parseJsonObject(text);
+  const decoded = parseJsonObject(text);
+  // Some providers return the results list directly. Normalize only a
+  // complete, nonempty list on the compact path. Keep the same per-item
+  // validation and fail the whole batch on any issue.
+  const parsed = compact && Array.isArray(decoded) && decoded.length > 0
+    ? { results: decoded } : decoded;
   const issues: FacultyCriterionEvaluationValidationIssue[] = [];
 
   if (!isAiResponseShape(parsed)) {
     return {
       success: false,
+      formatError: !text.trim() ? "empty"
+        : parsed === undefined ? "invalid-json"
+        : Array.isArray(parsed) ? "top-level-array"
+        : "missing-results-array",
       issues: [
         {
           code: "invalid-ai-response-shape",
@@ -56,16 +69,44 @@ export function parseAndValidateAiFacultyEvaluationResponse({
   const requestedIds = new Set(requestedCriterionIds);
   const resultIds = new Set<string>();
   const results: AiFacultyCriterionEvaluation[] = [];
+  let invalidField: InvalidField | undefined;
 
-  for (const candidate of parsed.results) {
-    if (!isAiFacultyCriterionEvaluation(candidate)) {
+  const speakers = new Map(messages.map(m => [m.id, m.role]));
+  for (const item of parsed.results) {
+    let candidate = item;
+    if (compact && isRecord(item) && "citations" in item) {
+      // Never mix a second set of evidence fields into a compact claim.
+      // Resolve speakers from this exact request before restoring source IDs.
+      const ids = item.citations;
+      if (!Array.isArray(ids) || !ids.every(id => typeof id === "string") ||
+          "learnerEvidenceMessageIds" in item || "contextualPatientMessageIds" in item ||
+          "evidenceExcerpts" in item) {
+        invalidField ??= "citations";
+        issues.push({ code: "invalid-ai-result-shape", message: "Invalid compact citation array." });
+        continue;
+      }
+      if (ids.some(id => !["student", "patient"].includes(speakers.get(id) ?? ""))) {
+        issues.push({ code: "invalid-ai-message-id", message: "The cited message was not in this transcript." });
+        continue;
+      }
+      const bySpeaker = (role: string) => [...new Set(ids.filter(id => speakers.get(id) === role))];
+      candidate = {
+        criterionId: item.criterionId, status: item.status, confidence: item.confidence,
+        learnerEvidenceMessageIds: bySpeaker("student"),
+        contextualPatientMessageIds: bySpeaker("patient"),
+        evidenceExcerpts: [], rationale: item.rationale,
+      };
+    }
+    const badField = invalidResultField(candidate);
+    if (badField) {
+      invalidField ??= badField;
       issues.push({
         code: "invalid-ai-result-shape",
         message: "A semantic faculty result was malformed and was ignored.",
       });
       continue;
     }
-    const result = candidate;
+    const result = candidate as AiFacultyCriterionEvaluation;
     if (!requestedIds.has(result.criterionId)) {
       issues.push({
         code: "unknown-ai-criterion-id",
@@ -153,6 +194,7 @@ export function parseAndValidateAiFacultyEvaluationResponse({
 
   return {
     success: true,
+    ...(invalidField ? { invalidField } : {}),
     results,
     issues,
   };
@@ -216,18 +258,13 @@ function validateEvidenceExcerpts({
 
 function parseJsonObject(text: string): unknown {
   try {
-    return JSON.parse(stripCodeFence(text));
+    // A provider may wrap one complete JSON block in a short preamble.
+    // Never salvage fragments, choose between objects, or invent results.
+    const wrapped = /^[^\x60{}\[\]]{0,256}\x60{3}(?:json)?\s*(\{[\s\S]*\})\s*\x60{3}[^\x60{}\[\]]{0,256}$/i.exec(text);
+    return JSON.parse(wrapped?.[1] ?? text.trim());
   } catch {
     return undefined;
   }
-}
-
-function stripCodeFence(text: string) {
-  return text
-    .trim()
-    .replace(/^```(?:json)?/i, "")
-    .replace(/```$/i, "")
-    .trim();
 }
 
 function isAiResponseShape(value: unknown): value is AiResponseShape {
@@ -238,22 +275,18 @@ function isAiResponseShape(value: unknown): value is AiResponseShape {
   return true;
 }
 
-function isAiFacultyCriterionEvaluation(
-  value: unknown,
-): value is AiFacultyCriterionEvaluation {
-  return (
-    isRecord(value) &&
-    typeof value.criterionId === "string" &&
-    typeof value.status === "string" &&
-    typeof value.confidence === "number" &&
-    Array.isArray(value.learnerEvidenceMessageIds) &&
-    value.learnerEvidenceMessageIds.every((item) => typeof item === "string") &&
-    Array.isArray(value.contextualPatientMessageIds) &&
-    value.contextualPatientMessageIds.every((item) => typeof item === "string") &&
-    Array.isArray(value.evidenceExcerpts) &&
-    value.evidenceExcerpts.every((item) => typeof item === "string") &&
-    typeof value.rationale === "string"
-  );
+// Only a fixed schema key may reach the next correction prompt or logs.
+// Never pass through model output, arbitrary property names or transcript IDs.
+type InvalidField = keyof AiFacultyCriterionEvaluation | "item" | "citations";
+function invalidResultField(value: unknown): InvalidField | undefined {
+  if (!isRecord(value)) return "item";
+  for (const key of ["criterionId", "status", "rationale"] as const) {
+    if (typeof value[key] !== "string") return key;
+  }
+  if (typeof value.confidence !== "number") return "confidence";
+  for (const key of ["learnerEvidenceMessageIds", "contextualPatientMessageIds", "evidenceExcerpts"] as const) {
+    if (!Array.isArray(value[key]) || !value[key].every(item => typeof item === "string")) return key;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
